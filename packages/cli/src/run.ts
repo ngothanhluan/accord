@@ -22,6 +22,8 @@ import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-w
 import { pr, prReady, prUpdate } from './commands/pr.js';
 import { prLink } from './commands/pr-link.js';
 import { prFeedback } from './commands/pr-feedback.js';
+import { prReply } from './commands/pr-reply.js';
+import type { ReplyOptions } from './commands/pr-reply.js';
 import { prThreadFix } from './commands/pr-thread.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
@@ -545,7 +547,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   // Phase 8.1 D-01, D-03: the title and the body file of a ticket's pull request, from the team's template and what the ticket knows; `gh pr create` itself stays in the skills.
   // Phase 15 D-22: `pr` is a group so `pr wait <id>` can sit beside the body builder; `accord pr <id>` still means `accord pr build <id>`.
-  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file");
+  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says");
   prGroup
     .command('build <id>', { isDefault: true })
     .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, create: gh pr create ..., template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title:, body-file: and create: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs the create: line")
@@ -590,6 +592,20 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .requiredOption('--out <file>', 'the name of the file, written to the report folder (.accord-reports/_diff/, git-ignored): a bare name, never a path')
     .action((pr: string, o: { out: string }) => {
       setCode(prFeedback(preflight(opts), pr, o));
+    });
+
+  prGroup
+    .command('reply <id>')
+    .description("answer feedback on a ticket's pull request: it reads the item again with gh, then posts the reply or keeps it for the owner's yes, as review.post of the default branch says; one thread a call, answered in the thread, or items without a thread, answered in one comment; prints posted: <link>, held: <key> (<why>), already posted: <link>, refused: <why> (exit 1, nothing sent) or unavailable: <why> (exit 2, the text stays held); with --held it lists the held replies, and with --held --owner-yes sends them in the order they were made")
+    .requiredOption('--pr <n>', 'the pull request the feedback is on')
+    .option('--item <key...>', 'the key: line of each item answered, as accord pr feedback writes it')
+    .option('--kind <kind>', 'fixed, declined, question or answer; only a fixed reply can go out without a yes')
+    .option('--body <file>', 'the file holding the text of the reply')
+    .option('--commit <sha>', 'with --kind fixed: the commit that fixes it, recorded by accord pr thread-fix and named in the text')
+    .option('--held', 'the held replies of the pull request instead of a new one')
+    .option('--owner-yes', 'the owner saw this text and said yes')
+    .action((id: string, o: ReplyOptions) => {
+      setCode(prReply(preflight(opts), id, o, opts.cwd));
     });
 
   prGroup

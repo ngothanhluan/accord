@@ -1,0 +1,316 @@
+// `accord pr reply <id> --pr <n> ...` answers feedback on a ticket's pull request. It reads the items again, asks core's rule whether the reply may go out at the level the default branch sets, then posts it or keeps it
+// in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what waits, and with `--owner-yes` sends it.
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { answeredBy, claimPinBefore, itemKey, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
+import type { Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, ReplyKind } from '@accord-dev/accord-core';
+import { withClaimPins } from '../load/claim-facts.js';
+import { catBatch, defaultRefOf, UsageError } from '../load/fs.js';
+import { ghFirstLine, ghRepoOf } from '../load/gh.js';
+import { postIssueComment, postThreadReply } from '../load/gh-write.js';
+import { readFeedback } from '../load/pr-feedback.js';
+import type { PullRead } from '../load/pr-feedback.js';
+import { readWork, updateWork } from '../load/pr-work.js';
+import { originOf } from '../load/repos.js';
+import { shown } from '../load/script-trust.js';
+import type { CommandContext } from '../run.js';
+import { requireLaneTicket } from './lane-args.js';
+import { fullSha, ticketBranches } from './pr-thread.js';
+import { ID } from './worktree.js';
+
+const PR_NUMBER = /^[1-9][0-9]{0,8}$/;
+const ATTRIBUTION = 'Drafted by accord';
+/** A run of hex digits that stands alone and is long enough to name a commit. */
+const COMMIT_WORD = /(?<![0-9A-Za-z])[0-9A-Fa-f]{7,64}(?![0-9A-Za-z])/g;
+const THREAD = 'discussion_r';
+
+export interface ReplyOptions {
+  pr: string;
+  item?: string[];
+  kind?: string;
+  body?: string;
+  commit?: string;
+  held?: boolean;
+  ownerYes?: boolean;
+}
+
+/** One reply before it is judged. */
+type Draft = Omit<HeldReply, 'at'>;
+
+/** What one command works on. */
+interface Place {
+  ctx: CommandContext;
+  id: string;
+  repo: string;
+  n: number;
+  /** The record's key of the pull request, and its address. */
+  key: string;
+  link: string;
+  say: (line: string) => void;
+}
+
+/** What is done with a draft: it is on GitHub already, it never goes out as it is, it waits, or `text` goes out. */
+type Verdict = { already: string } | { refused: string } | { held: string } | { text: string };
+
+/** A body as it is kept: one kind of line end, no blank lines around it. */
+const tidy = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+/** A body as two are compared: without the attribution line, which a held reply sent later does not carry. */
+const said = (text: string): string => {
+  const body = tidy(text);
+  return body.endsWith('\n' + ATTRIBUTION) ? body.slice(0, -ATTRIBUTION.length).trimEnd() : body;
+};
+
+const refsOf = (draft: Draft): string[] => draft.keys.map((k) => itemKey(k)?.ref ?? k);
+const names = (draft: Draft): string => draft.keys.join(' ');
+const time = (at: string): number => Date.parse(at) || 0;
+
+/** The three review keys as the default branch holds them, so that a branch never raises its own level; the working tree's count only in a repository with no default branch. */
+function postingHere(ctx: CommandContext): Posting {
+  const ref = defaultRefOf(ctx.root);
+  if (ref === undefined) return postingOf(ctx.snapshot.config);
+  const [text] = catBatch(ctx.root, [`${ref}:accord/config.yml`], ref);
+  return postingOf(text === undefined ? undefined : loadConfig('accord/config.yml', text).config);
+}
+
+/** The listed item a ref names, with its thread's comments when it is one. */
+function found(feedback: PrFeedback, ref: string): { item: PrItem; notes?: FeedbackNote[] } | undefined {
+  const thread = feedback.threads.find((t) => t.item.ref === ref);
+  if (thread !== undefined) return { item: thread.item, notes: thread.notes };
+  const summary = feedback.reviews.find((r) => r.item.ref === ref && r.item.hasText === true) ?? feedback.comments.find((c) => c.item.ref === ref);
+  return summary === undefined ? undefined : { item: summary.item };
+}
+
+/** The link of the comment by this account that already says what `draft` says: in the thread, from the judged comment on; otherwise on the conversation, not older than the items. */
+function twin(place: Place, feedback: PrFeedback, draft: Draft, items: { item: PrItem; notes?: FeedbackNote[] }[]): string | undefined {
+  const same = (note: FeedbackNote): boolean => note.who === 'self' && said(note.body) === said(draft.body);
+  const [first] = items;
+  if (first.notes !== undefined) {
+    const from = first.notes.findIndex((n) => n.id === itemKey(draft.keys[0])?.last);
+    const note = from < 0 ? undefined : first.notes.slice(from).find(same);
+    return note === undefined ? undefined : `${place.link}#${THREAD}${note.id}`;
+  }
+  const since = Math.max(...items.map((i) => time(i.item.at)));
+  const comment = feedback.comments.find((c) => same(c.note) && time(c.note.at) >= since);
+  return comment === undefined ? undefined : `${place.link}#issuecomment-${comment.note.id}`;
+}
+
+/** What a fixed reply rests on, read once: the ledger's thread answers, and whether the ticket is older than that record. */
+function fixRecords(place: Place): (ref: string, commit: string | undefined) => 'recorded' | 'older' | 'none' {
+  const { ctx, id, n } = place;
+  const file = join(ctx.root, 'accord', 'tickets', id, 'ledger.md');
+  const answers = existsSync(file) ? threadAnswers(readFileSync(file, 'utf8')).answers : [];
+  const older = claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, THREAD_FIX_FROM);
+  return (ref, commit) => {
+    if (commit === undefined) return 'none';
+    if (answers.some((a) => a.pr === n && a.ref === ref && commit.startsWith(a.sha))) return 'recorded';
+    return older ? 'older' : 'none';
+  };
+}
+
+/** Judge one draft against the pull request as it was read just now. */
+function judge(place: Place, read: { feedback: PrFeedback; pull: PullRead }, posting: Posting, draft: Draft, ownerYes: boolean): Verdict {
+  const refs = refsOf(draft);
+  const items = refs.map((ref) => found(read.feedback, ref));
+  const missing = refs.find((_, i) => items[i] === undefined);
+  if (missing !== undefined) return { refused: `no item ${missing} on #${place.n}: read the feedback again` };
+  const all = items as { item: PrItem; notes?: FeedbackNote[] }[];
+  const already = twin(place, read.feedback, draft, all);
+  if (already !== undefined) return { already };
+  const moved = all.find((f, i) => f.item.last !== itemKey(draft.keys[i])?.last);
+  if (moved !== undefined) return { refused: `${place.link}#${moved.item.ref} has a newer comment, read it again` };
+
+  const { viewer, author } = read.pull;
+  const recordOf = draft.kind === 'fixed' ? fixRecords(place) : undefined;
+  const rules: Allowed[] = all.map((f) =>
+    replyRule({
+      level: posting.post,
+      attribution: posting.attribution,
+      kind: draft.kind,
+      who: f.item.who,
+      own: author !== '' && author.toLowerCase() === viewer.toLowerCase(),
+      record: recordOf === undefined ? 'none' : recordOf(f.item.ref, draft.commit),
+      ownerYes,
+    }),
+  );
+  const no = rules.find((a) => !a.ok && !a.hold) ?? rules.find((a) => !a.ok);
+  if (no !== undefined && !no.ok) return no.hold ? { held: no.why } : { refused: no.why };
+  const attributed = rules.some((a) => a.ok && a.attributed);
+  return { text: draft.body + (attributed ? '\n\n' + ATTRIBUTION : '') + '\n' };
+}
+
+/** Send `text` where the draft's items are answered; returns the new comment's link, or the pull request's when GitHub printed no id. */
+function post(place: Place, draft: Draft, text: string): string {
+  const { ctx, repo, n, link } = place;
+  const [ref] = refsOf(draft);
+  if (ref.startsWith(THREAD)) {
+    const id = postThreadReply(ctx.root, ctx.env, repo, n, ref.slice(THREAD.length), text);
+    return id === undefined ? link : `${link}#${THREAD}${id}`;
+  }
+  const id = postIssueComment(ctx.root, ctx.env, repo, n, text);
+  return id === undefined ? link : `${link}#issuecomment-${id}`;
+}
+
+function write(place: Place, change: (work: PrWork) => PrWork): void {
+  const { aside } = updateWork(place.ctx.root, change);
+  if (aside !== undefined) place.say(`note: the record of held replies could not be read; it was moved to ${shown(aside)}`);
+}
+
+const hold = (place: Place, draft: Draft, closed: boolean): void => write(place, (w) => withHeld(w, place.key, place.id, { ...draft, at: new Date().toISOString() }, closed));
+
+/** The items, kind, text and commit of one call, checked before anything is read; `refused` when the text of a fixed reply does not name its commit. */
+function draftOf(ctx: CommandContext, options: ReplyOptions, cwd: string | undefined): Draft | { refused: string } {
+  const keys = options.item ?? [];
+  if (keys.length === 0 || options.kind === undefined || options.body === undefined) throw new UsageError('pr reply takes --item <key>..., --kind <kind> and --body <file>, or --held');
+  const refs = keys.map((k) => itemKey(k)?.ref);
+  if (refs.includes(undefined)) throw new UsageError('--item takes the key: line of an item as accord pr feedback writes it (<ref>:<id of its newest comment>)');
+  if (new Set(refs).size !== refs.length) throw new UsageError('--item names an item twice');
+  if (refs.length > 1 && refs.some((r) => r!.startsWith(THREAD))) throw new UsageError('a thread is answered in the thread, so one call takes one thread and nothing else; items without a thread can be answered together');
+  const kind = options.kind as ReplyKind;
+  if (!REPLY_KINDS.includes(kind)) throw new UsageError(`--kind takes ${REPLY_KINDS.join(', ')}`);
+  if ((kind === 'fixed') !== (options.commit !== undefined)) throw new UsageError('--commit goes with --kind fixed, which needs it');
+  let text: string;
+  try {
+    text = readFileSync(resolve(cwd ?? ctx.root, options.body), 'utf8');
+  } catch {
+    throw new UsageError(`--body ${shown(options.body)} cannot be read`);
+  }
+  const body = tidy(text);
+  if (body === '') throw new UsageError('--body holds no text');
+  if (body.length > REPLY_MAX) throw new UsageError(`--body holds ${body.length} characters, and a reply takes at most ${REPLY_MAX}`);
+  if (options.commit === undefined) return { keys, kind, body };
+  const commit = fullSha(ctx.root, options.commit);
+  const named = (body.match(COMMIT_WORD) ?? []).some((word) => commit.startsWith(word.toLowerCase()));
+  return named ? { keys, kind, body, commit } : { refused: `the text does not name the commit ${commit.slice(0, 12)}` };
+}
+
+/** The pull request read again, and checked to be the ticket's: its head is a branch of the ticket, in this repository. A failed read is printed and gives undefined. */
+function readTicketPull(place: Place, sliceOf: (name: string) => number | undefined): { feedback: PrFeedback; pull: PullRead } | undefined {
+  const { ctx, id, repo, n } = place;
+  const read = readFeedback(ctx.root, ctx.env, repo, n);
+  if ('failed' in read) {
+    place.say(`unavailable: ${shown(read.failed)}`);
+    return undefined;
+  }
+  if (read.pull.from.toLowerCase() !== repo.toLowerCase() || sliceOf(read.pull.branch) === undefined) {
+    throw new UsageError(`pull request #${n} is on ${shown(read.pull.branch.slice(0, 80))}${read.pull.from.toLowerCase() === repo.toLowerCase() ? '' : ' of another repository'}, which is no branch of ${id}`);
+  }
+  return read;
+}
+
+/** One reply from the command line. */
+function one(place: Place, options: ReplyOptions, cwd: string | undefined): number {
+  const { ctx, say } = place;
+  const draft = draftOf(ctx, options, cwd);
+  const { sliceOf } = ticketBranches(ctx, place.id);
+  if ('refused' in draft) {
+    say(`refused: ${draft.refused}`);
+    return 1;
+  }
+  const read = readTicketPull(place, sliceOf);
+  if (read === undefined) return 2;
+  const closed = read.feedback.state !== 'open';
+  const verdict = judge(place, read, postingHere(ctx), draft, options.ownerYes === true);
+  if ('already' in verdict) {
+    say(`already posted: ${verdict.already}`);
+    if (readWork(ctx.root).work.pulls[place.key]?.held.some(answeredBy(draft)) === true) write(place, (w) => withoutHeld(w, place.key, answeredBy(draft)));
+    return 0;
+  }
+  if ('refused' in verdict) {
+    say(`refused: ${verdict.refused}`);
+    return 1;
+  }
+  if ('held' in verdict) {
+    hold(place, draft, closed);
+    say(`held: ${names(draft)} (${verdict.held})`);
+    return 0;
+  }
+  let link: string;
+  try {
+    link = post(place, draft, verdict.text);
+  } catch (err) {
+    // the send can fail after GitHub took it, so the text is kept and the next run looks for it on the pull request first
+    say(`unavailable: ${shown(ghFirstLine(err))}`);
+    hold(place, draft, closed);
+    say(`held: ${names(draft)} (the reply was not confirmed, so it is kept)`);
+    return 2;
+  }
+  say(`posted: ${link}`);
+  if (readWork(ctx.root).work.pulls[place.key]?.held.some(answeredBy(draft)) === true) write(place, (w) => withoutHeld(w, place.key, answeredBy(draft)));
+  return 0;
+}
+
+/** `--held`: the drafts of the pull request, listed, or with the owner's yes sent in the order they were made. */
+function waiting(place: Place, ownerYes: boolean): number {
+  const { ctx, id, n, say } = place;
+  const record = readWork(ctx.root);
+  if (!record.whole) write(place, (w) => w);
+  const pull = record.work.pulls[place.key];
+  if (pull === undefined || pull.held.length === 0) {
+    say('held: none');
+    return 0;
+  }
+  if (pull.ticket !== id) throw new UsageError(`the replies held for #${n} are of ticket ${shown(pull.ticket)}, not ${id}`);
+
+  if (!ownerYes) {
+    pull.held.forEach((draft, i) => {
+      say(`held: ${i + 1} ${draft.kind} ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')}`);
+      for (const line of draft.body.split('\n')) say(line === '' ? '>' : '> ' + shown(line));
+    });
+    const newest = pull.held.reduce((at, draft) => (draft.at > at ? draft.at : at), '');
+    write(place, (w) => withListed(w, place.key, newest));
+    return 0;
+  }
+
+  const { sliceOf } = ticketBranches(ctx, id);
+  const posting = postingHere(ctx);
+  let code = 0;
+  for (const draft of pull.held) {
+    // the yes covers what the owner was shown: a draft held since the list was printed is not part of it
+    if (pull.listed !== undefined && draft.at > pull.listed) {
+      say(`held: ${names(draft)} (held after the list was shown: run --held and show it first)`);
+      continue;
+    }
+    // read before each one, so that nothing goes to an item that changed in the meantime
+    const read = readTicketPull(place, sliceOf);
+    if (read === undefined) return 2;
+    const verdict = judge(place, read, posting, draft, true);
+    const done = (): void => write(place, (w) => withoutHeld(w, place.key, (h) => h.at === draft.at && names(h) === names(draft) && h.body === draft.body));
+    if ('already' in verdict) {
+      say(`already posted: ${verdict.already}`);
+      done();
+    } else if ('refused' in verdict) {
+      say(`refused: ${verdict.refused}`);
+      code = 1;
+    } else if ('held' in verdict) {
+      say(`held: ${names(draft)} (${verdict.held})`);
+    } else {
+      let link: string;
+      try {
+        link = post(place, draft, verdict.text);
+      } catch (err) {
+        say(`unavailable: ${shown(ghFirstLine(err))}`);
+        return 2;
+      }
+      say(`posted: ${link}`);
+      done();
+    }
+  }
+  return code;
+}
+
+/**
+ * Exit 0 after `posted`, `held` or `already posted`; exit 1 with `refused` when the reply must not go out as it is; exit 2 for a usage error and for a `gh` that cannot answer (`unavailable`), where what was to be
+ * sent stays held.
+ */
+export function prReply(ctx: CommandContext, id: string, options: ReplyOptions, cwd?: string): number {
+  if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
+  requireLaneTicket(ctx, id);
+  if (!PR_NUMBER.test(options.pr)) throw new UsageError('--pr takes a pull request number of one to nine digits');
+  const origin = originOf(ctx.root);
+  const repo = origin === undefined ? undefined : ghRepoOf(origin);
+  if (repo === undefined) throw new UsageError("origin is no github.com repository, so there is no pull request to reply to");
+  const place: Place = { ctx, id, repo, n: Number(options.pr), key: `${repo}#${options.pr}`, link: `https://github.com/${repo}/pull/${options.pr}`, say: (line) => void ctx.stdout.write(line + '\n') };
+  if (options.held !== true) return one(place, options, cwd);
+  if (options.item !== undefined || options.kind !== undefined || options.body !== undefined || options.commit !== undefined) throw new UsageError('--held takes no --item, --kind, --body or --commit: it lists or sends what is held');
+  return waiting(place, options.ownerYes === true);
+}

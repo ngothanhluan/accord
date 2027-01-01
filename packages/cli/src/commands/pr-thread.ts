@@ -40,7 +40,7 @@ function threadRef(thread: string, pr: string): { ref: string; repo: string } {
 }
 
 /** `commit` as the full sha of a commit of this repository; a usage error when git does not know it. */
-function fullSha(root: string, commit: string): string {
+export function fullSha(root: string, commit: string): string {
   if (!SHA.test(commit)) throw new UsageError('--commit takes a commit sha of 7 to 64 hex digits');
   try {
     const full = git(root, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]).trim();
@@ -60,6 +60,26 @@ function onBranch(root: string, sha: string, ref: string): boolean {
     if ((err as { status?: number | null }).status === 1) return false;
     throw new UsageError(`git could not compare ${sha.slice(0, 12)} with ${ref}: ${shown(ghFirstLine(err))}`);
   }
+}
+
+/** The branches of ticket `id`: its claim branch, the slice that branch holds and the slice any branch of the ticket holds. A usage error when this checkout is on none of them. */
+export function ticketBranches(ctx: CommandContext, id: string): { claim: string; main: number; sliceOf: (name: string) => number | undefined } {
+  const claim = branchOf(ctx.snapshot, id);
+  const slices = workOf(ctx.snapshot, id)?.plan?.slices ?? [];
+  const planned = new Set(slices.map((s) => s.n));
+  /** The slice the claim branch holds: the first slice of this repository, which is not slice 1 when the plan's first slices are built in another repository. */
+  const main = firstMainSlice(slices) ?? 1;
+  /** The slice a branch of this ticket holds, undefined for any other branch. */
+  const sliceOf = (name: string): number | undefined => {
+    if (name === claim) return main;
+    const found = sliceOfBranch(name);
+    return found !== undefined && found.id === id && planned.has(found.n) ? found.n : undefined;
+  };
+  const here = currentBranch(ctx.root) ?? '';
+  if (sliceOf(here) === undefined) {
+    throw new UsageError(`this checkout is on ${here === '' ? 'no branch' : shown(here)}, which is no branch of ${id}: run it in the ticket's checkout (accord worktree slice ${id} <k>, slice ${main} being the claim branch ${shown(claim)})`);
+  }
+  return { claim, main, sliceOf };
 }
 
 /**
@@ -96,21 +116,7 @@ export function prThreadFix(ctx: CommandContext, id: string, options: ThreadFixO
   // The line is committed with the ticket's records; a git-ignored accord/ would keep it from ever being read back.
   refuseIgnoredAccord(ctx.root, [rel], 'accord pr thread-fix');
 
-  const claim = branchOf(ctx.snapshot, id);
-  const slices = workOf(ctx.snapshot, id)?.plan?.slices ?? [];
-  const planned = new Set(slices.map((s) => s.n));
-  /** The slice the claim branch holds: the first slice of this repository, which is not slice 1 when the plan's first slices are built in another repository. */
-  const main = firstMainSlice(slices) ?? 1;
-  /** The slice a branch of this ticket holds, undefined for any other branch. */
-  const sliceOf = (name: string): number | undefined => {
-    if (name === claim) return main;
-    const found = sliceOfBranch(name);
-    return found !== undefined && found.id === id && planned.has(found.n) ? found.n : undefined;
-  };
-  const here = currentBranch(ctx.root) ?? '';
-  if (sliceOf(here) === undefined) {
-    throw new UsageError(`this checkout is on ${here === '' ? 'no branch' : shown(here)}, which is no branch of ${id}: run it in the ticket's checkout (accord worktree slice ${id} <k>, slice ${main} being the claim branch ${shown(claim)})`);
-  }
+  const { claim, main, sliceOf } = ticketBranches(ctx, id);
 
   let head: string;
   let tip: string;

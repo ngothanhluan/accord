@@ -33,7 +33,8 @@ export type FixRecord = 'recorded' | 'older' | 'none';
 /** `ok`: it goes out, with the attribution line when `attributed`. Otherwise it waits for the owner's yes (`hold`) or is refused for good, and `why` is the sentence a command prints. */
 export type Allowed = { ok: true; attributed: boolean } | { ok: false; hold: boolean; why: string };
 
-const KINDS: ReadonlySet<string> = new Set<ReplyKind>(['fixed', 'declined', 'question', 'answer']);
+export const REPLY_KINDS: readonly ReplyKind[] = ['fixed', 'declined', 'question', 'answer'];
+const KINDS: ReadonlySet<string> = new Set(REPLY_KINDS);
 const LEVELS: ReadonlySet<string> = new Set<PostLevel>(['draft', 'post', 'auto']);
 
 const refused = (why: string): Allowed => ({ ok: false, hold: false, why });

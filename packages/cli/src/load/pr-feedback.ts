@@ -6,7 +6,7 @@ import { ghFirstLine, ghRun } from './gh.js';
 
 // `--jq` prints one object per line, page after page; only the fields read are asked for
 const WRITTEN = 'author_association, user: (if .user == null then null else {login: .user.login, type: .user.type} end)';
-const PULL_JQ = '{number: .number, state: .state, merged: (.merged // false), head: .head.sha}';
+const PULL_JQ = '{number: .number, state: .state, merged: (.merged // false), head: .head.sha, author: (.user.login // ""), branch: .head.ref, from: (.head.repo.full_name // "")}';
 const REVIEWS_JQ = `.[] | {id, state, body, submitted_at, ${WRITTEN}}`;
 const INLINE_JQ = `.[] | {id, in_reply_to_id, body, path, line, original_line, created_at, ${WRITTEN}}`;
 const COMMENTS_JQ = `.[] | {id, body, created_at, ${WRITTEN}}`;
@@ -78,8 +78,16 @@ function threadStates(answer: string): RawThread[] {
   });
 }
 
+/** What the same read says about the pull request itself: who `gh` acts as, who opened it, and the branch and repository its head is on. `author` and `from` are empty for a deleted account or repository. */
+export interface PullRead {
+  viewer: string;
+  author: string;
+  branch: string;
+  from: string;
+}
+
 /** The feedback of pull request `n` of `repo` (`<owner>/<repo>` that passed the checks of a link or of `ghRepoOf`), or the first line of why it was not read. Reads only. */
-export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string, n: number): { feedback: PrFeedback } | { failed: string } {
+export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string, n: number): { feedback: PrFeedback; pull: PullRead } | { failed: string } {
   const gh = (args: string[]): string => ghRun(root, args, env);
   const list = (path: string, jq: string): Json[] => rows(gh(['api', `repos/${repo}/${path}`, '--paginate', '--jq', jq]));
   try {
@@ -95,7 +103,8 @@ export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string,
     // the states are read after the comments, so a thread opened in between has its state and no comment, and is left for the next read
     const [owner, name] = repo.split('/');
     const threads = threadStates(gh(['api', 'graphql', '--paginate', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${threadsQuery(n)}`, '--jq', THREADS_JQ]));
-    return { feedback: feedbackOf({ repo, number: n, head, state, reviews, inline, comments, threads }, viewer) };
+    const about: PullRead = { viewer, author: text(pull.author), branch: text(pull.branch), from: text(pull.from) };
+    return { feedback: feedbackOf({ repo, number: n, head, state, reviews, inline, comments, threads }, viewer), pull: about };
   } catch (e) {
     return { failed: ghFirstLine(e) };
   }

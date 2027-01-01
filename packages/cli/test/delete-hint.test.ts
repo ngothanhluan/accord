@@ -153,3 +153,92 @@ for (const command of COMMANDS) {
     await refusedTwice(s, tip, HELD(s.branch));
   }, 120_000);
 }
+
+// `accord worktree open` has a refusal of its own, for a branch of the claim's name that is no claim. It judges the copy of the branch this clone holds, and origin's tip too before it names a delete.
+const CLAIM_NOT_HELD = (claim: string): string =>
+  `${claim} already exists on origin and the default branch does not hold its tip - nothing was created; look at its pull request: when it was squash merged the branch can go, else ask whoever pushed it, then try again\n`;
+const CLAIM_HELD = (claim: string): string =>
+  `${claim} already exists on origin - nothing was created; if that branch is stale, delete it with \`git push origin --delete ${claim}\` and \`git branch -dr origin/${claim}\`, then try again\n`;
+
+const FORMAT = '--format=%(refname) %(objectname)';
+/** Every worktree and branch here, and every branch of origin. */
+const everything = (c: Clone): string[] => [c.git('worktree', 'list', '--porcelain'), c.git('for-each-ref', FORMAT, 'refs/heads/'), gitRun(c.remote, 'for-each-ref', FORMAT)];
+
+async function openRefused(c: Clone, argv: string[], message: string): Promise<void> {
+  const before = everything(c);
+  for (const turn of [1, 2]) {
+    const r = await run(argv, c.root);
+    expect([r.code, r.err], `run ${turn}\n${r.out}`).toEqual([2, message]);
+    expect(everything(c), `run ${turn}`).toEqual(before);
+  }
+}
+
+/** A clone under `template` whose queued draft Q-1 was squash merged, its branch left on origin; this checkout holds the merged default branch. */
+async function squashedDraft(template: string): Promise<Clone> {
+  const c = cloneWith({ 'accord/config.yml': CONFIG + `branch: "${template}"\n` });
+  const queued = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
+  expect(queued.code, queued.err).toBe(0);
+  const mate = c.otherClone();
+  const draft = /^branch: (.+)$/m.exec(queued.out)?.[1] as string;
+  gitRun(mate, 'merge', '-q', '--squash', 'origin/' + draft);
+  commitAll(mate, 'queue Q-1 (squash)');
+  gitRun(mate, 'push', '-q', 'origin', 'main');
+  c.git('fetch', '-q', 'origin');
+  c.git('merge', '-q', '--ff-only', 'origin/main');
+  return c;
+}
+
+it('risk:data-loss worktree open: a squash-merged draft on the plain name gets neither the push that deletes nor the local ref delete', async () => {
+  const c = await squashedDraft('feature/{id}');
+  await openRefused(c, ['worktree', 'open', 'Q-1'], CLAIM_NOT_HELD('feature/Q-1'));
+}, 180_000);
+
+it('risk:data-loss worktree open: a squash-merged draft on a claim of another name gets neither of the two', async () => {
+  const c = await squashedDraft('{type}/{id}-{slug}');
+  await openRefused(c, ['worktree', 'open', 'Q-1', '--change', 'chore'], CLAIM_NOT_HELD('chore/Q-1-fix-login'));
+}, 180_000);
+
+const OPEN = ['worktree', 'open', 'ST-9', '--change', 'feat'];
+const NAME = 'feat/ST-9-export';
+/**
+ * A clone in which `--change feat` claims feat/ST-9-export for ST-9. A branch of that name is normally read as the claim and opened. Here it is no claim: a ticket ST stands beside ST-9, so the readers take the name
+ * for ST's, while the claim of ST-9 still renders it.
+ */
+const typedClone = (): Clone =>
+  cloneWith({ 'accord/config.yml': CONFIG + 'branch: "{type}/{id}-{slug}"\n', 'accord/tickets/ST.md': laneTicket('ST'), 'accord/tickets/ST-9.md': laneTicket('ST-9') });
+/** The same, with that name on origin at a commit the default branch holds, which this clone has fetched. */
+function heldClaimName(): Clone {
+  const c = typedClone();
+  c.git('push', '-q', 'origin', 'main:refs/heads/' + NAME);
+  c.git('fetch', '-q', 'origin');
+  return c;
+}
+
+it('risk:data-loss worktree open: a branch of the claim name with somebody else\'s commits and no draft gets neither of the two', async () => {
+  const c = typedClone();
+  const { dir } = teammate(c);
+  pushSide(dir, NAME);
+  c.git('fetch', '-q', 'origin');
+  await openRefused(c, OPEN, CLAIM_NOT_HELD(NAME));
+}, 180_000);
+
+it('risk:data-loss worktree open: commits pushed to the branch after the fetch leave no delete command, though the copy here is on the default branch', async () => {
+  const c = heldClaimName();
+  const { dir, tip } = teammate(c);
+  between.push = () => pushSide(dir, NAME);
+  const r = await run(OPEN, c.root);
+  expect([r.code, r.err], r.out).toEqual([2, CLAIM_NOT_HELD(NAME)]);
+  expect(between.push).toBeUndefined();
+  expect(gitRun(c.remote, 'rev-parse', NAME).trim()).toBe(tip);
+  expect(() => c.git('cat-file', '-e', tip)).toThrow();
+}, 180_000);
+
+it('risk:data-loss worktree open: an origin that cannot be read leaves no delete command', async () => {
+  const c = heldClaimName();
+  c.git('remote', 'set-url', 'origin', c.remote + '-gone');
+  await openRefused(c, OPEN, CLAIM_NOT_HELD(NAME));
+}, 180_000);
+
+it('risk:regression worktree open: a branch of the claim name that the default branch holds and that is no draft keeps both commands', async () => {
+  await openRefused(heldClaimName(), OPEN, CLAIM_HELD(NAME));
+}, 180_000);

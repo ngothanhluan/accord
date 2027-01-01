@@ -16,6 +16,8 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### Fixes
 
+- `accord archive`, `accord cycle start`, `accord cycle close`, `accord conventions write`, `accord rules write`, `accord glossary write`, `accord candidates write` and `accord worktree open` print a command that deletes a branch on origin only when the default branch holds that branch's tip. Otherwise they say that it does not, and name no delete. They printed the delete command for a branch nobody had checked, whose commits could be nowhere else. A branch merged by a squash or a rebase counts as not held, so look at its pull request. `accord worktree open` also names no delete when it cannot read origin.
+
 ## 0.40.0 — 2026-12-30
 
 ### New

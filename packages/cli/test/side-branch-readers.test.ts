@@ -329,7 +329,7 @@ it('risk:regression a claim of a ticket whose queued draft merged and whose bran
   expect(view(c).claims?.['Q-1']).toBe('fixture@example.invalid');
 }, 240_000);
 
-it('risk:regression a claim of a ticket whose draft was squash merged is refused with the commands that remove the stale branch, and nothing is created', async () => {
+it('risk:data-loss a claim of a ticket whose draft was squash merged is refused, sent to the pull request of that branch, and nothing is created', async () => {
   const c = copy();
   adopt(c, TYPED);
   const queued = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
@@ -345,9 +345,9 @@ it('risk:regression a claim of a ticket whose draft was squash merged is refused
   const before = lines(c.git('worktree', 'list', '--porcelain'));
   const r = await run(['worktree', 'open', 'Q-1', '--change', 'chore'], c.root);
   expect(r.code, r.out + r.err).toBe(2);
-  expect(r.err).toContain('chore/Q-1-fix-login already exists on origin - nothing was created');
-  expect(r.err).toContain('git push origin --delete chore/Q-1-fix-login');
-  expect(r.err).toContain('git branch -dr origin/chore/Q-1-fix-login');
+  expect(r.err).toContain('chore/Q-1-fix-login already exists on origin and the default branch does not hold its tip - nothing was created; look at its pull request');
+  expect(r.err).not.toContain('push origin --delete');
+  expect(r.err).not.toContain('branch -dr');
   expect(lines(c.git('worktree', 'list', '--porcelain'))).toEqual(before);
   expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(false);
 }, 240_000);
@@ -457,15 +457,15 @@ for (const [name, then] of [
     renameSync(`${mate}/accord/tickets/Q-1.md`, `${mate}/accord/archive/Q-1.md`);
   }],
 ] as const) {
-  it(`risk:regression under feature/{id} a squash-merged draft gets the two commands that remove the stale branch, the default branch holding ${name}`, async () => {
+  it(`risk:data-loss under feature/{id} a squash-merged draft is sent to its pull request and gets no delete, the default branch holding ${name}`, async () => {
     const { c, branch } = await queuedUnder('feature/{id}', false);
     squashOnOrigin(c, branch, then);
     const before = refsOf(c);
     const r = await run(['worktree', 'open', 'Q-1'], c.root);
     expect(r.code, r.out + r.err).toBe(2);
-    expect(r.err).toContain('feature/Q-1 already exists on origin - nothing was created');
-    expect(r.err).toContain('git push origin --delete feature/Q-1');
-    expect(r.err).toContain('git branch -dr origin/feature/Q-1');
+    expect(r.err).toContain('feature/Q-1 already exists on origin and the default branch does not hold its tip - nothing was created; look at its pull request');
+    expect(r.err).not.toContain('push origin --delete');
+    expect(r.err).not.toContain('branch -dr');
     expect(refsOf(c)).toEqual(before);
   }, 240_000);
 }

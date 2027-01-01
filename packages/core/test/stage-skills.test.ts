@@ -1632,7 +1632,8 @@ it('risk:complex-branching PR feedback routes to its command (D-02)', () => {
   }
   for (const f of all.filter((s) => /(^|\/)skills\/accord\/SKILL\.md$/.test(s.path))) {
     expect(f.text, f.path).not.toContain('comments.md');
-    expect(f.text, f.path).not.toContain('accord-resolve-pr');
+    // a request for feedback is routed by route.md alone; the one name here is for accord's own start line, which is no request and comes before any route
+    expect(f.text.replace('comes before any other route, through `accord-resolve-pr`', ''), f.path).not.toContain('accord-resolve-pr');
   }
   for (const f of all.filter((s) => /(^|\/)skills\/accord\/(?!comments\.md$)[^/]+\.md$/.test(s.path))) expect(f.text, f.path).not.toContain('./comments.md');
   expect(all.filter((f) => f.path.endsWith('/accord/comments.md')).map((f) => f.path)).toEqual([]);

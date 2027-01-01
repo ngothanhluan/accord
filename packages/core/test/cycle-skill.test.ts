@@ -82,13 +82,16 @@ it('risk:regression the rendered route.md has a cycle section that follows ./cyc
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the rendered accord SKILL.md names ./cycle.md and ./archive.md in the route sentence, keeps both points of the shortened opening sentence, is within 6000 bytes in every runtime', () => {
+it('risk:regression the rendered accord SKILL.md names ./cycle.md and ./archive.md in the route sentence, keeps both points of the shortened opening sentence in SKILL.md or route.md, is within 6000 bytes in every runtime', () => {
   const bad: string[] = [];
-  for (const f of rendered('accord/SKILL.md')) {
+  const routes = rendered('accord/route.md');
+  for (const [i, f] of rendered('accord/SKILL.md').entries()) {
     const text = flat(f.raw);
+    // the opening paragraph stands in either file: SKILL.md is at its byte cap, so it moved to the file it names for every other request
+    const opening = text + ' ' + flat(routes[i]!.raw);
     if (!text.includes('`./route.md` says where the check runs for any other text; its routes include `./archive.md` and `./cycle.md`.')) bad.push(f.label + ' lacks the route sentence naming ./archive.md and ./cycle.md');
-    if (!text.includes('This file holds the routes and rules; each file it names holds its steps.')) bad.push(f.label + ' lacks the shortened opening sentence');
-    if (text.includes('holds the routes and the rules')) bad.push(f.label + ' still holds the old opening sentence');
+    if (!opening.includes('This file holds the routes and rules; each file it names holds its steps.')) bad.push(f.label + ' lacks the shortened opening sentence');
+    if (opening.includes('holds the routes and the rules')) bad.push(f.label + ' still holds the old opening sentence');
     const bytes = Buffer.byteLength(f.raw, 'utf8');
     if (bytes > 6000) bad.push(`${f.label} is ${bytes} bytes, over the 6000 cap`);
     if (bytes > 5990) bad.push(`${f.label} is ${bytes} bytes, over the 5990 budget this plan keeps`);

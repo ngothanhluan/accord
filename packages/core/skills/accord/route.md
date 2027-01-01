@@ -4,6 +4,8 @@ kind: reference
 
 # Routing a request
 
+`/accord` shows where work stands and sends each request to the file that handles it. This file holds the routes and rules; each file it names holds its steps.
+
 This applies to any text after `/accord` that is not one of its typed forms. A person never needs a typed form: any wording, in any language, reaches the same steps through the routes below, and the typed forms are what the dashboard, the panel and accord's own lines send. Done when the owner has heard the route and the route's file has taken over.
 
 1. Judge the intent yourself: the CLI cannot, because accord never calls a model. This step never picks a model or a thinking level.

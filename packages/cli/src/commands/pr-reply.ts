@@ -135,7 +135,8 @@ function judge(place: Place, read: { feedback: PrFeedback; pull: PullRead }, pos
   const no = rules.find((a) => !a.ok && !a.hold) ?? rules.find((a) => !a.ok);
   if (no !== undefined && !no.ok) return no.hold ? { held: no.why } : { refused: no.why };
   const attributed = rules.some((a) => a.ok && a.attributed);
-  return { text: draft.body + (attributed ? '\n\n' + ATTRIBUTION : '') + '\n' };
+  // a text that ends with the line already gets no second one
+  return { text: (attributed ? said(draft.body) + '\n\n' + ATTRIBUTION : draft.body) + '\n' };
 }
 
 /** Send `text` where the draft's items are answered; returns the new comment's link, or the pull request's when GitHub printed no id. */
@@ -254,7 +255,7 @@ function waiting(place: Place, ownerYes: boolean): number {
   if (!ownerYes) {
     pull.held.forEach((draft, i) => {
       say(`held: ${i + 1} ${draft.kind} ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')}`);
-      for (const line of draft.body.split('\n')) say(line === '' ? '>' : '> ' + shown(line));
+      for (const line of draft.body.split('\n')) say(line === '' ? '>' : '> ' + shown(line.replace(/\t/g, '    ')));
     });
     const newest = pull.held.reduce((at, draft) => (draft.at > at ? draft.at : at), '');
     write(place, (w) => withListed(w, place.key, newest));

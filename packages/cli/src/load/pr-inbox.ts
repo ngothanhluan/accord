@@ -94,8 +94,17 @@ function pullOf(v: unknown, viewer: string): InboxPull {
   };
 }
 
+/** The parser quotes what it could not read, and that is text from GitHub, so its message is replaced. */
+function parsed(answer: string): unknown {
+  try {
+    return JSON.parse(answer);
+  } catch {
+    return bad();
+  }
+}
+
 function readOf(answer: string): InboxRead {
-  const top = object(JSON.parse(answer));
+  const top = object(parsed(answer));
   // GraphQL can answer with part of the data beside its errors
   if (top.errors !== undefined) bad();
   const data = object(top.data);

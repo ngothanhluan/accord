@@ -88,7 +88,7 @@ function writePrLines(ctx: CommandContext, event: 'session-start' | 'session-res
     if (!beginsWork(event, input?.source) || input?.agent_id !== undefined) return;
     const root = hookFolder(ctx, input?.cwd);
     if (isOff(root)) return;
-    for (const line of prLines(ctx, root, prReadLimitMs())) ctx.stdout.write(line + '\n');
+    for (const line of prLines(ctx, root, prReadLimitMs()).lines) ctx.stdout.write(line + '\n');
   } catch {
     // a pull request read never changes how a session starts
   }

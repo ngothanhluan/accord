@@ -18,17 +18,21 @@ function factsOf(pull: InboxPull, snapshot: RepoSnapshot): PullFacts {
   return slice?.id === id ? { ticket: id, slice: slice.n } : { ticket: id };
 }
 
-/** The lines for the repository at `root`, read within `limitMs`. No `gh` call is made when its origin is not a github.com repository. */
-export function prLines(ctx: CommandContext, root: string, limitMs: number): string[] {
+/**
+ * The lines for the repository at `root`, read within `limitMs`. No `gh` call is made when its origin is not a github.com repository. `failed` is why a read that was made gave nothing, for the one place that says so;
+ * it is left out when `gh` is not installed, which is no trouble to report.
+ */
+export function prLines(ctx: CommandContext, root: string, limitMs: number): { lines: string[]; failed?: string } {
   try {
     const origin = originOf(root);
     const repo = origin === undefined ? undefined : ghRepoOf(origin);
-    if (repo === undefined) return [];
+    if (repo === undefined) return { lines: [] };
     const got = readInbox(root, ctx.env, { repos: [repo], limitMs });
-    if (got === undefined || !('read' in got)) return [];
+    if (got === undefined) return { lines: [] };
+    if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
     let snapshot: RepoSnapshot | undefined = root === ctx.root ? ctx.snapshot : undefined;
-    return inboxLines(got.read, (pull) => factsOf(pull, (snapshot ??= loadSnapshot(loadFromFs(root)))));
+    return { lines: inboxLines(got.read, (pull) => factsOf(pull, (snapshot ??= loadSnapshot(loadFromFs(root))))) };
   } catch {
-    return [];
+    return { lines: [] };
   }
 }

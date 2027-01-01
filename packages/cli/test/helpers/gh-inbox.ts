@@ -1,5 +1,11 @@
 // The answers of a fake `gh` for the one read that finds the pull requests waiting for the person: the JSON `gh api graphql` prints for the query of load/pr-inbox.ts once its `--jq` filter has turned every review body into
 // a boolean. The tests intercept `node:child_process` themselves (vi.mock is hoisted per file) and hand the interception the function `fakeGh` returns.
+// `githubRepo` is the sandbox those answers are read in.
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { commitAll, gitRun, makeLaneRepo } from './repo.js';
+import { verifyStage } from './worktree.js';
 
 /** An account as a node names it. `type` is GraphQL's `__typename`; `association` is what GitHub says the account is to the repository. A `null` author is a deleted account. */
 export interface Account {
@@ -135,3 +141,28 @@ export function fakeGh(reply: string | Error): { answer: (args: string[], timeou
 export const ghMissing = (): Error => Object.assign(new Error('spawnSync gh ENOENT'), { code: 'ENOENT' });
 export const ghTimedOut = (): Error => Object.assign(new Error('spawnSync gh ETIMEDOUT'), { code: 'ETIMEDOUT' });
 export const ghFailed = (stderr: string): Error => Object.assign(new Error('Command failed: gh api graphql'), { status: 1, stderr });
+
+/** The URL a sandbox of `githubRepo` has for its origin, as its config holds it; git is sent to a local bare repository in its place. */
+export const ORIGIN = 'https://github.com/acme/app.git';
+
+/** A lane M ticket T-1 at verify on the default branch of a repository whose origin is ORIGIN. `dirs` takes the folders made, for the caller to remove. */
+export function githubRepo(dirs: string[]): string {
+  const repo = makeLaneRepo();
+  const remote = realpathSync.native(mkdtempSync(join(tmpdir(), 'accord-inbox-remote-')));
+  dirs.push(repo, remote);
+  commitAll(repo);
+  gitRun(repo, 'branch', '-M', 'main');
+  gitRun(repo, 'config', 'user.email', 'fixture@example.invalid');
+  gitRun(repo, 'config', 'user.name', 'fixture');
+  gitRun(repo, 'config', 'commit.gpgsign', 'false');
+  verifyStage(repo, 'T-1');
+  gitRun(remote, 'init', '--bare', '-q', '-b', 'main');
+  gitRun(repo, 'remote', 'add', 'origin', ORIGIN);
+  gitRun(repo, 'config', `url.${remote.replace(/\\/g, '/')}.insteadOf`, ORIGIN);
+  gitRun(repo, 'push', '-q', '-u', 'origin', 'main');
+  gitRun(repo, 'remote', 'set-head', 'origin', 'main');
+  return repo;
+}
+
+/** The local path that stands for ORIGIN in a sandbox of `githubRepo`: an origin set to it is on no GitHub, and everything else of the repository stays. */
+export const localOriginOf = (repo: string): string => gitRun(repo, 'config', '--get-regexp', '^url\\..*\\.insteadof$').split('\n')[0].replace(/^url\./, '').replace(/\.insteadof .*$/, '');

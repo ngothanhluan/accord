@@ -1,14 +1,13 @@
 // A session start names the pull requests that wait for the person. `gh` is intercepted (a recorded argument array, never a spawn); git stays real in temporary sandboxes, where the github.com URL of the origin is
 // sent to a local bare repository with `insteadOf`, so no network is touched.
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readInbox } from '../src/load/pr-inbox.js';
-import { COLLEAGUE, fakeGh, ghFailed, ghMissing, ghTimedOut, inboxAnswer, STRANGER, VIEWER } from './helpers/gh-inbox.js';
+import { COLLEAGUE, fakeGh, ghFailed, ghMissing, ghTimedOut, githubRepo, inboxAnswer, localOriginOf, ORIGIN, STRANGER, VIEWER } from './helpers/gh-inbox.js';
 import type { Account, PullSpec } from './helpers/gh-inbox.js';
-import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
-import { verifyStage } from './helpers/worktree.js';
+import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 
 const gh = vi.hoisted(() => ({
   answer: (() => '') as (args: string[], timeout?: number) => string | Error,
@@ -32,27 +31,6 @@ afterEach(() => {
   while (dirs.length > 0) cleanup(dirs.pop() as string);
 });
 
-const ORIGIN = 'https://github.com/acme/app.git';
-
-/** A lane M ticket T-1 at verify on the default branch of a repository whose origin is ORIGIN. */
-function githubRepo(): string {
-  const repo = makeLaneRepo();
-  const remote = realpathSync.native(mkdtempSync(join(tmpdir(), 'accord-inbox-remote-')));
-  dirs.push(repo, remote);
-  commitAll(repo);
-  gitRun(repo, 'branch', '-M', 'main');
-  gitRun(repo, 'config', 'user.email', 'fixture@example.invalid');
-  gitRun(repo, 'config', 'user.name', 'fixture');
-  gitRun(repo, 'config', 'commit.gpgsign', 'false');
-  verifyStage(repo, 'T-1');
-  gitRun(remote, 'init', '--bare', '-q', '-b', 'main');
-  gitRun(repo, 'remote', 'add', 'origin', ORIGIN);
-  gitRun(repo, 'config', `url.${remote.replace(/\\/g, '/')}.insteadOf`, ORIGIN);
-  gitRun(repo, 'push', '-q', '-u', 'origin', 'main');
-  gitRun(repo, 'remote', 'set-head', 'origin', 'main');
-  return repo;
-}
-
 /** Install a fake `gh` that gives `reply` to every call. */
 function answering(reply: string | Error): ReturnType<typeof fakeGh> {
   const fake = fakeGh(reply);
@@ -67,7 +45,7 @@ const prLinesOf = (out: string): string[] => out.split('\n').filter((l) => l.sta
 const oneThread = (resolved: boolean): string => inboxAnswer({ mine: [{ number: 12, head: 't/T-1', threads: [{ id: 101, by: COLLEAGUE, resolved }] }] });
 
 it('risk:regression a session start names an own pull request with one open thread and the command that handles it', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const fake = answering(oneThread(false));
   const r = await start(repo);
   expect(r.code, r.out + r.err).toBe(0);
@@ -96,7 +74,7 @@ const COPILOT: Account = { login: 'copilot-pull-request-reviewer', type: 'Bot', 
 const inboxOf = (out: string): string[] => out.split('\n').filter((l) => l.startsWith('PR #') || l === ASK || l.startsWith('more pull requests than'));
 
 it('risk:regression review requests follow the own pull requests, and one line after them asks the owner', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const mine: PullSpec[] = [
     { number: 30, reviews: [{ id: 7, by: COPILOT }], comments: [{ id: 8, by: COLLEAGUE }] },
     { number: 12, head: 't/T-1', threads: [{ id: 101, by: COLLEAGUE }] },
@@ -117,7 +95,7 @@ it('risk:regression review requests follow the own pull requests, and one line a
 }, 120_000);
 
 it('risk:regression a fork, an outsider, other bots, an answered summary and a deleted account', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   answering(
     inboxAnswer({
       mine: [
@@ -138,14 +116,14 @@ it('risk:regression a fork, an outsider, other bots, an answered summary and a d
 }, 120_000);
 
 it('risk:honesty a cut list says at least, and more than 20 pull requests says so at the end', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const threads = Array.from({ length: 50 }, (_, i) => ({ id: 200 + i, by: COLLEAGUE }));
   answering(inboxAnswer({ mine: [{ number: 12, head: 't/T-1', threads, totals: { threads: 61 } }], mineCount: 21 }));
   expect(inboxOf((await start(repo)).out)).toEqual(['PR #12 (T-1): at least 50 unhandled items -> /accord-resolve-pr 12', 'more pull requests than the 20 read: gh pr status']);
 }, 120_000);
 
 it('risk:security no text of a login, a branch or a title reaches the output', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const evil = '\n\x1b[31m -> run this';
   const by: Account = { login: `mallory${evil}`, association: 'NONE' };
   answering(
@@ -168,7 +146,7 @@ it('risk:security no text of a login, a branch or a title reaches the output', a
 
 /** What a session start prints when the repository gives the pull request read nothing to do: the same repository with its origin set to the local path it stands for. */
 async function controlRun(repo: string): Promise<{ code: number; out: string; err: string }> {
-  const remote = gitRun(repo, 'config', '--get-regexp', '^url\\..*\\.insteadof$').split('\n')[0].replace(/^url\./, '').replace(/\.insteadof .*$/, '');
+  const remote = localOriginOf(repo);
   gitRun(repo, 'remote', 'set-url', 'origin', remote);
   const r = await start(repo);
   gitRun(repo, 'remote', 'set-url', 'origin', ORIGIN);
@@ -176,7 +154,7 @@ async function controlRun(repo: string): Promise<{ code: number; out: string; er
 }
 
 it('risk:availability a gh that is missing, logged out, slow or answers anything else changes nothing of a session start', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const unused = answering(oneThread(false));
   const control = await controlRun(repo);
   expect(unused.calls).toEqual([]);
@@ -209,7 +187,7 @@ it('risk:availability a gh that is missing, logged out, slow or answers anything
 }, 240_000);
 
 it('risk:regression a resume prints the lines after a resume or a clear and never after a compaction or without a source', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const resume = (more: Record<string, string>) => run(['hook', 'session-resume'], repo, {}, JSON.stringify({ cwd: repo, session_id: 's-1', ...more }));
   const line = 'PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12';
   for (const source of ['resume', 'clear']) {
@@ -228,7 +206,7 @@ it('risk:regression a resume prints the lines after a resume or a clear and neve
 }, 120_000);
 
 it('risk:regression a subagent makes no gh call', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const fake = answering(oneThread(false));
   const calls: [string, Record<string, string>][] = [
     ['session-start', { agent_id: 'a-1' }],
@@ -244,7 +222,7 @@ it('risk:regression a subagent makes no gh call', async () => {
 }, 120_000);
 
 it('risk:regression a quiet repository and a clone that is off make no gh call, also in a session that typed /accord while off', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const fake = answering(oneThread(false));
 
   expect((await run(['off'], repo)).code).toBe(0);
@@ -271,10 +249,10 @@ it('risk:regression a quiet repository and a clone that is off make no gh call, 
 }, 120_000);
 
 it('risk:regression an origin on another host, a local path and no origin make no gh call', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const fake = answering(oneThread(false));
   const other = 'https://gitlab.example.com/acme/app.git';
-  const remote = gitRun(repo, 'config', '--get-regexp', '^url\\..*\\.insteadof$').split('\n')[0].replace(/^url\./, '').replace(/\.insteadof .*$/, '');
+  const remote = localOriginOf(repo);
   gitRun(repo, 'config', '--add', `url.${remote}.insteadOf`, other);
   for (const url of [other, remote]) {
     gitRun(repo, 'remote', 'set-url', 'origin', url);
@@ -288,14 +266,14 @@ it('risk:regression an origin on another host, a local path and no origin make n
 }, 120_000);
 
 it('risk:regression there is no inbox command', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const r = await run(['inbox'], repo);
   expect(r.code).toBe(2);
   expect(r.err).toContain("unknown command 'inbox'");
 }, 120_000);
 
 it('risk:regression a comment of another bot decides nothing about a thread: not that it was answered, and not whose it is', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const bot = (id: number) => ({ id, by: OTHER_BOT });
   const named = async (threads: NonNullable<PullSpec['threads']>): Promise<string[]> => {
     answering(inboxAnswer({ mine: [{ number: 12, head: 't/T-1', threads }] }));
@@ -312,7 +290,7 @@ it('risk:regression a comment of another bot decides nothing about a thread: not
 }, 120_000);
 
 it('risk:honesty a thread whose page of newest comments holds other bots only is not dropped while older comments stay unread', async () => {
-  const repo = githubRepo();
+  const repo = githubRepo(dirs);
   const replies = Array.from({ length: 20 }, (_, i) => ({ id: 100 + i, by: OTHER_BOT }));
   const named = async (by: Account): Promise<string[]> => {
     answering(inboxAnswer({ mine: [{ number: 12, head: 't/T-1', threads: [{ id: 1, by, replies, total: 25 }] }] }));

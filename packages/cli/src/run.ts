@@ -598,14 +598,15 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   prGroup
     .command('reply <id>')
-    .description("answer feedback on a ticket's pull request: it reads the item again with gh, then posts the reply or keeps it for the owner's yes, as review.post of the default branch says; one thread a call, answered in the thread, or items without a thread, answered in one comment; prints posted: <link>, held: <key> (<why>), already posted: <link>, refused: <why> (exit 1, nothing sent) or unavailable: <why> (exit 2, the text stays held); with --held it lists the held replies, and with --held --owner-yes sends them in the order they were made")
-    .requiredOption('--pr <n>', 'the pull request the feedback is on')
+    .description("answer feedback on a ticket's pull request: it reads the item again with gh, then posts the reply or keeps it for the owner's yes, as review.post of the default branch says; one thread a call, answered in the thread, or items without a thread, answered in one comment; prints posted: <link>, held: <key> (<why>), already posted: <link>, refused: <why> (exit 1, nothing sent) or unavailable: <why> (exit 2, the text stays held); with --held it lists the held replies, with --held --owner-yes sends them in the order they were made, and with --discard takes out the ones the owner rejects and prints discarded: <kind> <link>; nothing is written to any repository but origin's and those declared under repos: on the default branch")
+    .requiredOption('--pr <n>', 'the pull request the feedback is on: its number, or the link of a pull request of a repository declared under repos:')
     .option('--item <key...>', 'the key: line of each item answered, as accord pr feedback writes it')
     .option('--kind <kind>', 'fixed, declined, question or answer; only a fixed reply can go out without a yes')
     .option('--body <file>', 'the file holding the text of the reply')
     .option('--commit <sha>', 'with --kind fixed: the commit that fixes it, recorded by accord pr thread-fix and named in the text')
     .option('--held', 'the held replies of the pull request instead of a new one')
     .option('--owner-yes', 'the owner saw this text and said yes')
+    .option('--discard <item...>', 'takes out the held replies that answer these links, keys or refs, as the owner rejected them; no line names those items until the other side writes again')
     .action((id: string, o: ReplyOptions) => {
       setCode(prReply(preflight(opts), id, o, opts.cwd));
     });

@@ -242,3 +242,11 @@ describe('inboxLines with drafts that wait for the yes', () => {
     expect(lines([open(101)], [draft(open(101))], { cut: true })).toEqual(['PR #12 (T-1): at least 1 draft waits for your yes -> /accord-resolve-pr 12']);
   });
 });
+
+it('risk:regression a dismissed item is named by no line until its newest comment is another one', () => {
+  const dismissed = ['discussion_r101:101:0123456789abcdef'];
+  const facts = (p: InboxPull): PullFacts => ({ ...ticketed(p), dismissed });
+  const lines = (last: number): string[] => inboxLines(read({ mine: [pull(12, [thread('person', { ref: 'discussion_r101', last })])] }), facts);
+  expect(lines(101)).toEqual([]);
+  expect(lines(102)).toEqual(['PR #12 (T-12): 1 unhandled item -> /accord-resolve-pr 12']);
+});

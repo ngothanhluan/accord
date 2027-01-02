@@ -234,3 +234,10 @@ it('risk:security a body that imitates the file, holds control characters or run
     ].join('\n'),
   );
 });
+
+it('risk:regression the file marks a dismissed item handled, and unhandled again after a newer comment', () => {
+  const dismissed = ['discussion_r1:1:0123456789abcdef'];
+  const states = (inlines: RawInline[]): string[] => feedbackFile(of({ inline: inlines }), dismissed).split('\n').filter((l) => l.startsWith('## item ')).map((l) => (l.endsWith(', unhandled)') ? 'unhandled' : 'handled'));
+  expect(states([inline(1, dana, 1, 'a'), inline(5, dana, 2, 'b')])).toEqual(['handled', 'unhandled']);
+  expect(states([inline(1, dana, 1, 'a'), inline(2, dana, 3, 'again', { replyTo: 1 })])).toEqual(['unhandled']);
+});

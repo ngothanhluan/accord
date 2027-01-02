@@ -95,10 +95,23 @@ it('risk:regression the reply step reports every printed line, leaves resolving 
   expect(both()).not.toContain('resolveReviewThread');
 });
 
-it('risk:data-loss a pull request of another repository is read by its link and gets no accord pr reply, since a number alone names one of origin', () => {
+it('risk:data-loss a pull request of a declared repository is read and answered by its link, and accord writes to no other repository', () => {
   const step1 = skill().slice(skill().indexOf('1. **Read.**'), skill().indexOf('2. **Judge.**'));
   expect(step1).toContain('another repository');
-  expectAll(reply(), ['give `accord pr feedback` its link, never its number', 'run no `accord pr reply`', 'post nothing']);
+  expectAll(reply(), [
+    'another repository declared under `repos:`',
+    'give both `accord pr feedback` and `accord pr reply --pr` its link, never its number',
+    'accord writes to no other repository',
+    'post nothing',
+  ]);
+  expect(both()).not.toContain('post them by hand');
+});
+
+it('risk:consent a draft the owner rejects is discarded through accord pr reply, and no draft the owner did not reject', () => {
+  expectAll(reply(), [
+    'When the owner says no to a draft, run `accord pr reply <id> --pr <n> --discard <its link>` and show what it printed',
+    'Discard no draft the owner did not say no to',
+  ]);
 });
 
 it('risk:consent no skill source tells a session to write to GitHub with gh, and each that names --owner-yes keeps it behind the answer in the chat', () => {

@@ -1,23 +1,25 @@
 // `accord pr reply <id> --pr <n> ...` answers feedback on a ticket's pull request. It reads the items again, asks core's rule whether the reply may go out at the level the default branch sets, then posts it or keeps it
 // in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what still waits, and with `--owner-yes` sends it. A reply into a thread
 // is followed by the resolve step: core's resolveRule says whether the thread is closed, and one that stays open says why. It is a step of the reply and no command, since the posted reply is what earns it.
+// `--pr` is a number of origin, or the link of a pull request of a repository the default branch declares under `repos:`, and nothing else is ever written to. `--discard` takes out held replies the owner rejects.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { answeredBy, claimPinBefore, decidingComment, itemKey, itemMark, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
-import type { AccordConfig, Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
+import { answeredBy, claimPinBefore, decidingComment, itemKey, itemMark, postingOf, pullRequestOf, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, THREAD_FIX_FROM, THREAD_REF, threadAnswers, withDismissed, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
+import type { Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
-import { catBatch, defaultRefOf, UsageError } from '../load/fs.js';
-import { ghFirstLine, ghRepoOf } from '../load/gh.js';
+import { UsageError } from '../load/fs.js';
+import { ghFirstLine } from '../load/gh.js';
 import { postIssueComment, postThreadReply, resolveThread } from '../load/gh-write.js';
 import { readFeedback } from '../load/pr-feedback.js';
 import type { PullRead } from '../load/pr-feedback.js';
 import { readWork, takeSendLock, updateWork } from '../load/pr-work.js';
 import type { SendLock } from '../load/pr-work.js';
-import { originOf } from '../load/repos.js';
+import { resolveRepo } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { requireLaneTicket } from './lane-args.js';
-import { fullSha, ticketBranches } from './pr-thread.js';
+import { configHere, declaredAt, declaredSlice, fullSha, originSlug, placedIn, ticketBranches } from './pr-thread.js';
+import type { Declared } from './pr-thread.js';
 import { ID } from './worktree.js';
 
 const PR_NUMBER = /^[1-9][0-9]{0,8}$/;
@@ -34,6 +36,7 @@ export interface ReplyOptions {
   commit?: string;
   held?: boolean;
   ownerYes?: boolean;
+  discard?: string[];
 }
 
 /** One reply before it is judged. */
@@ -45,6 +48,8 @@ interface Place {
   id: string;
   repo: string;
   n: number;
+  /** The declared repository the pull request is in, absent for origin's. */
+  declared?: Declared;
   /** The record's key of the pull request, and its address. */
   key: string;
   link: string;
@@ -75,14 +80,6 @@ const refsOf = (draft: Draft): string[] => draft.keys.map((k) => itemKey(k)?.ref
 const names = (draft: Draft): string => draft.keys.join(' ');
 const citesCommit = (body: string, commit: string): boolean => (body.match(COMMIT_WORD) ?? []).some((word) => commit.startsWith(word.toLowerCase()));
 const time = (at: string): number => Date.parse(at) || 0;
-
-/** The config as the default branch holds it, so that a branch never raises its own level or declares a repository for itself; the working tree's counts only in a repository with no default branch. */
-export function configHere(ctx: CommandContext): AccordConfig | undefined {
-  const ref = defaultRefOf(ctx.root);
-  if (ref === undefined) return ctx.snapshot.config;
-  const [text] = catBatch(ctx.root, [`${ref}:accord/config.yml`], ref);
-  return text === undefined ? undefined : loadConfig('accord/config.yml', text).config;
-}
 
 const postingHere = (ctx: CommandContext): Posting => postingOf(configHere(ctx));
 
@@ -122,7 +119,8 @@ function fixRecords(place: Place): (ref: string, commit: string | undefined) => 
   const older = claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, THREAD_FIX_FROM);
   return (ref, commit) => {
     if (commit === undefined) return 'none';
-    if (answers.some((a) => a.pr === n && a.ref === ref && commit.startsWith(a.sha))) return 'recorded';
+    // two repositories have pull requests with one number, and the branch of an answer tells which of them it is of
+    if (answers.some((a) => a.pr === n && a.ref === ref && commit.startsWith(a.sha) && placedIn(ctx, id, a.branch) === place.declared?.name)) return 'recorded';
     return older ? 'older' : 'none';
   };
 }
@@ -235,7 +233,8 @@ function write(place: Place, change: (work: PrWork) => PrWork): void {
 const hold = (place: Place, draft: Draft, closed: boolean): void => write(place, (w) => withHeld(w, place.key, place.id, { ...draft, at: new Date().toISOString() }, closed));
 
 /** The items, kind, text and commit of one call, checked before anything is read; `refused` when the text of a fixed reply does not name its commit. */
-function draftOf(ctx: CommandContext, options: ReplyOptions, cwd: string | undefined): Draft | { refused: string } {
+function draftOf(place: Place, options: ReplyOptions, cwd: string | undefined): Draft | { refused: string } {
+  const { ctx, declared } = place;
   const keys = options.item ?? [];
   if (keys.length === 0 || options.kind === undefined || options.body === undefined) throw new UsageError('pr reply takes --item <key>..., --kind <kind> and --body <file>, or --held');
   const refs = keys.map((k) => itemKey(k)?.ref);
@@ -255,8 +254,18 @@ function draftOf(ctx: CommandContext, options: ReplyOptions, cwd: string | undef
   if (body === '') throw new UsageError('--body holds no text');
   if (body.length > REPLY_MAX) throw new UsageError(`--body holds ${body.length} characters, and a reply takes at most ${REPLY_MAX}`);
   if (options.commit === undefined) return { keys, kind, body };
-  const commit = fullSha(ctx.root, options.commit);
+  // the fix of another repository's pull request is a commit of that repository's clone
+  const clone = declared === undefined ? undefined : resolveRepo(ctx.root, declared.config, declared.name);
+  if (clone !== undefined && 'refused' in clone) return { refused: shown(clone.refused) };
+  const commit = clone === undefined ? fullSha(ctx.root, options.commit) : fullSha(clone.path, options.commit, `the clone of ${declared!.name}`);
   return citesCommit(body, commit) ? { keys, kind, body, commit } : { refused: `the text does not name the commit ${commit.slice(0, 12)}` };
+}
+
+/** The slice a head branch of the answered pull request holds. The command runs in the ticket's checkout whichever repository that pull request is in. */
+function sliceAt(place: Place): (name: string) => number | undefined {
+  const { ctx, id, declared } = place;
+  const here = ticketBranches(ctx, id);
+  return declared === undefined ? here.sliceOf : (name) => declaredSlice(ctx, id, declared.name, name);
 }
 
 /** The pull request read again, and checked to be the ticket's: its head is a branch of the ticket, in this repository. A failed read is printed and gives undefined. */
@@ -278,8 +287,8 @@ const BUSY = 'another run is sending';
 /** One reply from the command line. */
 function one(place: Place, options: ReplyOptions, cwd: string | undefined): number {
   const { ctx, say } = place;
-  const draft = draftOf(ctx, options, cwd);
-  const { sliceOf } = ticketBranches(ctx, place.id);
+  const draft = draftOf(place, options, cwd);
+  const sliceOf = sliceAt(place);
   if ('refused' in draft) {
     say(`refused: ${draft.refused}`);
     return 1;
@@ -361,6 +370,12 @@ function past(place: Place, feedback: PrFeedback, draft: HeldReply, heldWhenClos
 }
 
 const sameDraft = (a: HeldReply, b: HeldReply): boolean => a.at === b.at && names(a) === names(b) && a.body === b.body;
+const linksOf = (place: Place, draft: Draft): string => refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ');
+
+/** A draft's text as the owner is shown it. */
+function quoted(say: Place['say'], body: string): void {
+  for (const line of body.split('\n')) say(line === '' ? '>' : '> ' + shown(line.replace(/\t/g, '    ')));
+}
 
 /**
  * The drafts that can still be offered. One the pull request has moved past is said and taken out of the record, since its item is read and judged again. Where GitHub cannot be read every draft stays: sending checks
@@ -374,7 +389,7 @@ function offered(place: Place, pull: PullWork): PullWork | undefined {
     return why === undefined ? [] : [{ draft, why }];
   });
   if (gone.length === 0) return pull;
-  for (const { draft, why } of gone) place.say(`dropped: ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')} (${why})`);
+  for (const { draft, why } of gone) place.say(`dropped: ${linksOf(place, draft)} (${why})`);
   write(place, (w) => withoutHeld(w, place.key, (h) => gone.some(({ draft }) => sameDraft(h, draft))));
   return heldHere(place);
 }
@@ -383,8 +398,8 @@ function offered(place: Place, pull: PullWork): PullWork | undefined {
 function list(place: Place, pull: PullWork): number {
   const { say } = place;
   pull.held.forEach((draft, i) => {
-    say(`held: ${i + 1} ${draft.kind} ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')}`);
-    for (const line of draft.body.split('\n')) say(line === '' ? '>' : '> ' + shown(line.replace(/\t/g, '    ')));
+    say(`held: ${i + 1} ${draft.kind} ${linksOf(place, draft)}`);
+    quoted(say, draft.body);
   });
   const newest = pull.held.reduce((at, draft) => (draft.at > at ? draft.at : at), '');
   write(place, (w) => withListed(w, place.key, newest));
@@ -393,8 +408,8 @@ function list(place: Place, pull: PullWork): number {
 
 /** Sends the drafts in the order they were made; the caller holds the send lock. */
 function send(place: Place, pull: PullWork, lock: SendLock): number {
-  const { ctx, id, say } = place;
-  const { sliceOf } = ticketBranches(ctx, id);
+  const { ctx, say } = place;
+  const sliceOf = sliceAt(place);
   const posting = postingHere(ctx);
   let code = 0;
   for (const draft of pull.held) {
@@ -460,19 +475,94 @@ function waiting(place: Place, ownerYes: boolean): number {
   return 0;
 }
 
+/** The ref a value of `--discard` names: the link `--held` prints, the item's key, or the ref itself. */
+function discardRef(place: Place, value: string): string {
+  const prefix = place.link.toLowerCase() + '#';
+  const ref = value.toLowerCase().startsWith(prefix) ? value.slice(prefix.length) : (itemKey(value)?.ref ?? value);
+  if (!THREAD_REF.test(ref)) throw new UsageError(`--discard takes the link of what a held reply answers (${place.link}#<ref>), its key or its ref, not ${shown(value.slice(0, 100))}`);
+  return ref;
+}
+
 /**
- * Exit 0 after `posted`, `held` or `already posted`; exit 1 with `refused` when the reply must not go out as it is; exit 2 for a usage error and for a `gh` that cannot answer (`unavailable`), where what was to be
+ * `--discard`: takes out the held drafts that answer what is named, says each with its text, and keeps their items as rejected, so that no line names them until the other side writes again. Nothing is sent and GitHub
+ * is not read. A name no draft answers discards nothing at all.
+ */
+function discard(place: Place, values: readonly string[]): number {
+  const { say, n } = place;
+  const refs = values.map((value) => discardRef(place, value));
+  ticketBranches(place.ctx, place.id);
+  const lock = takeSendLock(place.ctx.root, n);
+  if (lock === undefined) {
+    say(`unavailable: ${BUSY} replies on #${n}; this one discarded nothing, so run it again when that one has ended`);
+    return 2;
+  }
+  try {
+    const pull = heldHere(place);
+    const held = pull?.held ?? [];
+    const unknown = refs.find((ref) => !held.some((draft) => refsOf(draft).includes(ref)));
+    if (unknown !== undefined) {
+      say(`refused: no held reply of #${n} answers ${place.link}#${unknown}: run --held to see what is held`);
+      return 1;
+    }
+    const named = held.filter((draft) => refsOf(draft).some((ref) => refs.includes(ref)));
+    // the owner can reject only what they were shown, as with the yes
+    const unseen = named.filter((draft) => pull?.listed !== undefined && draft.at > pull.listed);
+    for (const draft of unseen) say(`not discarded: ${linksOf(place, draft)} (held after the list was shown: run --held and show it first)`);
+    const gone = named.filter((draft) => !unseen.includes(draft));
+    if (gone.length > 0) {
+      write(place, (w) => withDismissed(w, place.key, (h) => gone.some((draft) => sameDraft(h, draft)), gone.flatMap((draft) => draft.keys)));
+      for (const draft of gone) {
+        say(`discarded: ${draft.kind} ${linksOf(place, draft)}`);
+        quoted(say, draft.body);
+      }
+      say('note: no line names what a discarded reply answered until the other side writes again');
+    }
+    return unseen.length === 0 ? 0 : 1;
+  } finally {
+    lock.release();
+  }
+}
+
+/** The pull request `--pr` names: a number of origin's repository, or the link of a pull request of origin's or of a repository the default branch declares; `refused` for the link of any other. */
+function targetPull(ctx: CommandContext, pr: string): { repo: string; n: number; declared?: Declared } | { refused: string } {
+  const link = PR_NUMBER.test(pr) ? undefined : pullRequestOf(pr);
+  if (!PR_NUMBER.test(pr) && (link === undefined || !PR_NUMBER.test(String(link.n)))) {
+    throw new UsageError('--pr takes a pull request number of one to nine digits, or the link of a pull request of a repository declared under repos:');
+  }
+  const here = originSlug(ctx.root);
+  if (link !== undefined) {
+    const slug = `${link.owner}/${link.repo}`;
+    if (slug.toLowerCase() !== here?.toLowerCase()) {
+      const declared = declaredAt(ctx, slug);
+      if (declared === undefined) return { refused: `${slug} is not declared under repos: on the default branch, so accord writes nothing there` };
+      return { repo: declared.repo, n: link.n, declared };
+    }
+  }
+  if (here === undefined) throw new UsageError("origin is no github.com repository, so there is no pull request to reply to");
+  return { repo: here, n: link?.n ?? Number(pr) };
+}
+
+/**
+ * Exit 0 after `posted`, `held`, `already posted` or `discarded`; exit 1 with `refused` when nothing must be done as asked; exit 2 for a usage error and for a `gh` that cannot answer (`unavailable`), where what was to be
  * sent stays held.
  */
 export function prReply(ctx: CommandContext, id: string, options: ReplyOptions, cwd?: string): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
   requireLaneTicket(ctx, id);
-  if (!PR_NUMBER.test(options.pr)) throw new UsageError('--pr takes a pull request number of one to nine digits');
-  const origin = originOf(ctx.root);
-  const repo = origin === undefined ? undefined : ghRepoOf(origin);
-  if (repo === undefined) throw new UsageError("origin is no github.com repository, so there is no pull request to reply to");
-  const place: Place = { ctx, id, repo, n: Number(options.pr), key: `${repo}#${options.pr}`, link: `https://github.com/${repo}/pull/${options.pr}`, say: (line) => void ctx.stdout.write(line + '\n') };
+  const say = (line: string): void => void ctx.stdout.write(line + '\n');
+  const target = targetPull(ctx, options.pr);
+  if ('refused' in target) {
+    say(`refused: ${target.refused}`);
+    return 1;
+  }
+  const { repo, n } = target;
+  const place: Place = { ctx, id, ...target, key: `${repo}#${n}`, link: `https://github.com/${repo}/pull/${n}`, say };
+  const replying = options.item !== undefined || options.kind !== undefined || options.body !== undefined || options.commit !== undefined;
+  if (options.discard !== undefined) {
+    if (replying || options.held === true || options.ownerYes === true) throw new UsageError('--discard takes no --held, --owner-yes, --item, --kind, --body or --commit: it takes out what is held');
+    return discard(place, options.discard);
+  }
   if (options.held !== true) return one(place, options, cwd);
-  if (options.item !== undefined || options.kind !== undefined || options.body !== undefined || options.commit !== undefined) throw new UsageError('--held takes no --item, --kind, --body or --commit: it lists or sends what is held');
+  if (replying) throw new UsageError('--held takes no --item, --kind, --body or --commit: it lists or sends what is held');
   return waiting(place, options.ownerYes === true);
 }

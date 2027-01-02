@@ -4,7 +4,7 @@ import { visible } from '../commits/rule.js';
 import { fnv1a64 } from '../gate/hash.js';
 import { shownLogin, whoOf } from './author.js';
 import type { Author, Who } from './author.js';
-import { decidingComment, unhandledItems } from './inbox.js';
+import { apartFromHeld, decidingComment, unhandledItems } from './inbox.js';
 import type { PrItem } from './inbox.js';
 
 /** One comment or review as the host read it; `author` is null for a deleted account. */
@@ -238,12 +238,15 @@ export function itemMark(notes: readonly Pick<FeedbackNote, 'id' | 'body'>[]): s
   return fnv1a64(JSON.stringify(notes.map((n) => [n.id, n.body]))).slice('fnv1a64:'.length);
 }
 
+/** The items that still wait: the unhandled ones but those whose draft the owner rejected, at the comment that draft was judged on. */
+export const awaiting = (items: readonly PrItem[], dismissed: readonly string[] = []): PrItem[] => apartFromHeld(unhandledItems(items), [], dismissed).open;
+
 /**
  * The file: a title, the line that says its text is data, then one block for each item. `key:` names an item together with its newest comment and the mark of its texts, so an answer to a thread that moved on, or to an
- * item edited since, can be told from one to the item as it was read. The links are built from the checked repository, number and ref.
+ * item edited since, can be told from one to the item as it was read. The links are built from the checked repository, number and ref. An item of `dismissed`, whose draft the owner rejected, stands as handled, so that no later run drafts it again.
  */
-export function feedbackFile(feedback: PrFeedback): string {
-  const waiting = new Set(unhandledItems(feedbackItems(feedback)));
+export function feedbackFile(feedback: PrFeedback, dismissed: readonly string[] = []): string {
+  const waiting = new Set(awaiting(feedbackItems(feedback), dismissed));
   const out = [`# Feedback on ${feedback.repo}#${feedback.number} at ${feedback.head}`, '', DATA];
   const entries = entriesOf(feedback);
   if (entries.length === 0) out.push('', 'No feedback: no review with text, no thread and no comment.');

@@ -50,8 +50,8 @@ export interface InboxRead {
   askedCut: boolean;
 }
 
-/** What the repository knows of a pull request's head branch: its ticket, the slice of it, and the ticket's lane and stage. `held` are the keys of each reply that waits for the owner's yes on it. */
-export type PullFacts = Pick<InboxPull, 'ticket' | 'slice'> & { lane?: Lane; stage?: Stage; held?: readonly (readonly string[])[] };
+/** What the repository knows of a pull request's head branch: its ticket, the slice of it, and the ticket's lane and stage. `held` are the keys of each reply that waits for the owner's yes on it, `dismissed` the keys of the items whose draft the owner rejected. */
+export type PullFacts = Pick<InboxPull, 'ticket' | 'slice'> & { lane?: Lane; stage?: Stage; held?: readonly (readonly string[])[]; dismissed?: readonly string[] };
 
 /**
  * Whether `/accord-resolve-pr` works on a pull request of a ticket in this lane at this stage: lane M, L and P from verify on, lane S from review, and the pull request of a slice whatever the stage of the whole ticket,
@@ -105,12 +105,17 @@ type Place = Pick<InboxPull, 'number' | 'repo' | 'link'>;
 const named = (pull: Place): string => `PR ${pull.repo ?? ''}#${pull.number}`;
 const target = (pull: Place): string => pull.link ?? String(pull.number);
 
-/** The items no draft answers, and how many drafts answer one of the others. A draft answers an item only at the newest comment it was judged on, so after a later one the item waits again. */
-function apartFromHeld(waiting: readonly PrItem[], held: readonly (readonly string[])[]): { open: PrItem[]; drafts: number } {
+/**
+ * The items that wait with no draft and no rejected one, and how many drafts answer one of the others. A draft answers an item only at the newest comment it was judged on, and a rejected one settles it only there, so
+ * after a later comment the item waits again.
+ */
+export function apartFromHeld(waiting: readonly PrItem[], held: readonly (readonly string[])[], dismissed: readonly string[] = []): { open: PrItem[]; drafts: number } {
   const at = (ref: string, last: number): string => `${ref}:${last}`;
-  const judged = held.map((keys) => new Set(keys.map((k) => itemKey(k)).flatMap((k) => (k === undefined ? [] : [at(k.ref, k.last)]))));
+  const judgedAt = (keys: readonly string[]): Set<string> => new Set(keys.map((k) => itemKey(k)).flatMap((k) => (k === undefined ? [] : [at(k.ref, k.last)])));
+  const judged = held.map(judgedAt);
+  const rejected = judgedAt(dismissed);
   return {
-    open: waiting.filter((i) => !judged.some((draft) => draft.has(at(i.ref, i.last)))),
+    open: waiting.filter((i) => !rejected.has(at(i.ref, i.last)) && !judged.some((draft) => draft.has(at(i.ref, i.last)))),
     drafts: judged.filter((draft) => waiting.some((i) => draft.has(at(i.ref, i.last)))).length,
   };
 }
@@ -122,7 +127,8 @@ function ownLine(pull: InboxPull, facts: (pull: InboxPull) => PullFacts): string
   // a head branch in a fork is not this repository's branch, whatever its name says
   const known = pull.cross ? {} : facts(pull);
   const { ticket } = known;
-  const { open, drafts } = apartFromHeld(waiting, known.held ?? []);
+  const { open, drafts } = apartFromHeld(waiting, known.held ?? [], known.dismissed);
+  if (open.length === 0 && drafts === 0) return undefined;
   const inside = open.filter((i) => i.who !== 'outsider').length;
   const items =
     open.length === 0

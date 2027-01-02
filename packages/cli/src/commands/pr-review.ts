@@ -15,7 +15,8 @@ import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { quote } from './brief.js';
 import { targetOf } from './pr-feedback.js';
-import { attributedText, configHere, tidy } from './pr-reply.js';
+import { attributedText, tidy } from './pr-reply.js';
+import { configHere } from './pr-thread.js';
 
 const NUMBERS = /^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3})*$/;
 

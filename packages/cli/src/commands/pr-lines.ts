@@ -1,5 +1,5 @@
 // The lines that name the pull requests waiting for the person: the repository from the origin of the folder and the declared ones from its config, the one read, the ticket of each head branch, the replies that wait
-// for the owner's yes, and core's rule and wording. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
+// for the owner's yes and the items whose draft the owner rejected, and core's rule and wording. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, progressOf, workOf } from '@accord-dev/accord-core';
@@ -83,7 +83,8 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
     const origin = mayBeOnGitHub(root) ? originOf(root) : undefined;
     const repo = origin === undefined ? undefined : ghRepoOf(origin);
     if (repo === undefined) return { lines: [] };
-    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declaredRepos(root)], limitMs });
+    const declared = declaredRepos(root);
+    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declared], limitMs });
     if (got === undefined) return { lines: [] };
     if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
     // a stage is read where the ticket is worked: a checkout's own files do not hold the records of a ticket worked on its branch elsewhere, so only a claim view is taken as it was loaded
@@ -91,8 +92,9 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
     let held: ReturnType<typeof heldOf> | undefined;
     const facts = (pull: InboxPull): PullFacts => {
       const known = factsOf(pull, (snapshot ??= loadSnapshot(loadClaimView(root).view)));
-      // `accord pr reply` holds drafts for the pull requests of this repository only
-      return pull.repo === undefined ? { ...known, held: (held ??= heldOf(root)).get(`${repo}#${pull.number}`) } : known;
+      // what the record holds is kept by the pull request's repository, so two of them with one number stay apart
+      const slug = pull.repo === undefined ? repo : declared.find((r) => r.name === pull.repo)?.slug;
+      return { ...known, ...(held ??= heldOf(root)).get(`${slug}#${pull.number}`.toLowerCase()) };
     };
     return { lines: inboxLines(got.read, facts) };
   } catch {

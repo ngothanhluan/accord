@@ -1,4 +1,4 @@
-// The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted. Pure: the host reads and writes the file; this imports no Node built-in
+// The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted, and the items whose draft the owner rejected. Pure: the host reads and writes the file; this imports no Node built-in
 // module and reads no clock. What the file holds goes out in the owner's name after a yes, so every field is checked on the way in.
 
 import { FULL_SHA } from '../model/sha.js';
@@ -23,13 +23,14 @@ export interface HeldReply {
 
 /**
  * What the record holds of one pull request. `at` is its last change, `closed` that it was merged or closed when last read, and `listed` the time of the newest draft the owner was last shown a list of: a draft
- * held after it was not on that list.
+ * held after it was not on that list. `dismissed` are the keys of the items whose draft the owner rejected: no line names one until its newest comment is another.
  */
 export interface PullWork {
   ticket: string;
   at: string;
   closed?: true;
   listed?: string;
+  dismissed?: string[];
   held: HeldReply[];
 }
 
@@ -90,7 +91,8 @@ export function parseWork(text: string | undefined): { work: PrWork; whole: bool
     }
     const held = pull.held.map(heldOf).filter((h): h is HeldReply => h !== undefined);
     if (held.length !== pull.held.length) whole = false;
-    work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), held };
+    const dismissed = Array.isArray(pull.dismissed) ? pull.dismissed.filter((k): k is string => typeof k === 'string' && itemKey(k) !== undefined).slice(-WORK_HELD_MAX) : [];
+    work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), ...(dismissed.length === 0 ? {} : { dismissed }), held };
   }
   return { work, whole };
 }
@@ -105,13 +107,13 @@ const covered = (one: Pick<HeldReply, 'keys'>, other: Pick<HeldReply, 'keys'>): 
   return refsOf(one).every((ref) => refs.has(ref));
 };
 
-/** Drops the oldest pull requests over the limit, merged and closed ones first, and never `keep`, the one just written. */
+/** Drops the oldest pull requests over the limit, never `keep`, the one just written: those that hold no draft first, then merged and closed ones. */
 function bounded(pulls: Record<string, PullWork>, keep: string): Record<string, PullWork> {
   const over = Object.keys(pulls).length - WORK_PULLS_MAX;
   if (over <= 0) return pulls;
   const first = Object.entries(pulls)
     .filter(([key]) => key !== keep)
-    .sort(([, a], [, b]) => Number(b.closed === true) - Number(a.closed === true) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    .sort(([, a], [, b]) => Number(a.held.length > 0) - Number(b.held.length > 0) || Number(b.closed === true) - Number(a.closed === true) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     .slice(0, over)
     .map(([key]) => key);
   return Object.fromEntries(Object.entries(pulls).filter(([key]) => !first.includes(key)));
@@ -124,19 +126,30 @@ function bounded(pulls: Record<string, PullWork>, keep: string): Record<string, 
 export function withHeld(work: PrWork, pull: string, ticket: string, reply: HeldReply, closed: boolean): PrWork {
   const before = work.pulls[pull];
   const held = [...(before?.held ?? []).filter((h) => !covered(h, reply)), reply].slice(-WORK_HELD_MAX);
-  const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), held };
+  // an item that has a draft again is no dismissed one
+  const drafted = new Set(refsOf(reply));
+  const dismissed = (before?.dismissed ?? []).filter((k) => !drafted.has(itemKey(k)?.ref ?? k));
+  const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), ...(dismissed.length === 0 ? {} : { dismissed }), held };
   return { version: 1, pulls: bounded({ ...work.pulls, [pull]: next }, pull) };
 }
 
-/** The record without the drafts of `pull` that `gone` names; a pull request with no draft left is not listed any more. */
+/** The record without the drafts of `pull` that `gone` names; a pull request with no draft and no dismissed item left is not listed any more. */
 export function withoutHeld(work: PrWork, pull: string, gone: (held: HeldReply) => boolean): PrWork {
   const before = work.pulls[pull];
   if (before === undefined) return work;
   const held = before.held.filter((h) => !gone(h));
   const pulls = { ...work.pulls };
-  if (held.length === 0) delete pulls[pull];
+  if (held.length === 0 && before.dismissed === undefined) delete pulls[pull];
   else pulls[pull] = { ...before, held };
   return { version: 1, pulls };
+}
+
+/** The record without the drafts of `pull` that `gone` names, which the owner rejected, and with `keys`, the items they answer, noted as dismissed. */
+export function withDismissed(work: PrWork, pull: string, gone: (held: HeldReply) => boolean, keys: readonly string[]): PrWork {
+  const before = work.pulls[pull];
+  if (before === undefined) return work;
+  const dismissed = [...new Set([...(before.dismissed ?? []), ...keys])].slice(-WORK_HELD_MAX);
+  return { ...work, pulls: { ...work.pulls, [pull]: { ...before, dismissed, held: before.held.filter((h) => !gone(h)) } } };
 }
 
 /** Whether a draft answers nothing but items of `posted`, so that a posted reply leaves nothing of it to say. */

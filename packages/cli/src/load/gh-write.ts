@@ -2,7 +2,8 @@
 // writes of a pull request's own body, base and state (`gh pr edit`, `pr create`, `pr ready`) stay where they are.
 import { rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { FULL_SHA } from '@accord-dev/accord-core';
+import { FULL_SHA, REVIEW_LEVELS } from '@accord-dev/accord-core';
+import type { ReviewLevel } from '@accord-dev/accord-core';
 import { UsageError } from './fs.js';
 import { ghRun } from './gh.js';
 import { gitDirsOf } from './gitdir.js';
@@ -20,6 +21,7 @@ export const GH_WRITES: readonly { method: 'POST' | 'mutation'; path: RegExp }[]
   { method: 'POST', path: new RegExp(`^repos/${REPOSITORY}/pulls/${NUMBER}/comments/[1-9][0-9]{0,19}/replies$`) },
   { method: 'POST', path: new RegExp(`^repos/${REPOSITORY}/issues/${NUMBER}/comments$`) },
   { method: 'POST', path: new RegExp(`^repos/${REPOSITORY}/pulls/${NUMBER}/reviews$`) },
+  { method: 'POST', path: new RegExp(`^repos/${REPOSITORY}/pulls/${NUMBER}/copilot-code-review$`) },
   { method: 'mutation', path: /^resolveReviewThread$/ },
 ];
 
@@ -60,6 +62,16 @@ export const postIssueComment = (root: string, env: NodeJS.ProcessEnv, repo: str
 export function postReview(root: string, env: NodeJS.ProcessEnv, repo: string, pr: number, commit: string, body: string): number | undefined {
   if (!FULL_SHA.test(commit)) throw new Error('a review is posted on a full commit sha');
   return write(root, env, 'POST', `repos/${repo}/pulls/${pr}/reviews`, body, ['-f', `commit_id=${commit}`, '-f', 'event=COMMENT']);
+}
+
+/**
+ * The one call that asks Copilot for a review of pull request `pr`, which its owner pays for. `level` is one of the words GitHub takes, and the request names none without it. Throws what `gh` throws.
+ */
+export function requestBotReview(root: string, env: NodeJS.ProcessEnv, repo: string, pr: number, level?: ReviewLevel): void {
+  const path = `repos/${repo}/pulls/${pr}/copilot-code-review`;
+  listed('POST', path);
+  if (level !== undefined && !REVIEW_LEVELS.includes(level)) throw new Error('that is no level of a review');
+  ghRun(root, ['api', path, '--method', 'POST', ...(level === undefined ? [] : ['-f', `review_effort=${level}`])], env);
 }
 
 /** Resolve the review thread GraphQL knows as `nodeId`. Throws what `gh` throws, and when the answer does not say that the thread is resolved. */

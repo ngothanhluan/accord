@@ -23,6 +23,8 @@ import { pr, prReady, prUpdate } from './commands/pr.js';
 import { prLink } from './commands/pr-link.js';
 import { prFeedback } from './commands/pr-feedback.js';
 import { prReply } from './commands/pr-reply.js';
+import { prRequest } from './commands/pr-request.js';
+import type { RequestOptions } from './commands/pr-request.js';
 import type { ReplyOptions } from './commands/pr-reply.js';
 import { prReview } from './commands/pr-review.js';
 import type { ReviewOptions } from './commands/pr-review.js';
@@ -551,7 +553,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   // Phase 8.1 D-01, D-03: the title and the body file of a ticket's pull request, from the team's template and what the ticket knows; `gh pr create` itself stays in the skills.
   // Phase 15 D-22: `pr` is a group so `pr wait <id>` can sit beside the body builder; `accord pr <id>` still means `accord pr build <id>`.
-  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says, auto-start turns the automatic start off or on for you in this clone");
+  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says, request opens one round of a bot's review loop, auto-start turns the automatic start off or on for you in this clone");
   prGroup
     .command('build <id>', { isDefault: true })
     .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, create: gh pr create ..., template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title:, body-file: and create: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs the create: line")
@@ -621,6 +623,15 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--discard <item...>', 'takes out the held replies that answer these links, keys or refs, as the owner rejected them; no line names those items until the other side writes again')
     .action((id: string, o: ReplyOptions) => {
       setCode(prReply(preflight(opts), id, o, opts.cwd));
+    });
+
+  prGroup
+    .command('request <id>')
+    .description("open one round of a bot review loop on a ticket's open pull request: for copilot it sends one request for a review, which its owner pays for, at the level of review.bot_effort_first in round 1 and review.bot_effort_later after it; it prints round <k> of <m>: ..., and writes nothing else to GitHub")
+    .requiredOption('--pr <n>', 'the pull request the loop is on')
+    .requiredOption('--bot <name>', 'the review bot: copilot, or the account name of another one')
+    .action((id: string, o: RequestOptions) => {
+      setCode(prRequest(preflight(opts), id, o));
     });
 
   prGroup

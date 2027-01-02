@@ -40,14 +40,14 @@ export type FinalVerdict = Exclude<WaitVerdict, { kind: 'pending' }>;
  * How a wait ended: by a verdict, by the limit, or by `unreadable` (a run of failed polls, with the first line of the last failure); `failed` counts the polls whose `gh` call failed or whose
  * answer did not parse.
  */
-export type WaitEnd =
-  | { kind: 'verdict'; verdict: FinalVerdict; failed: number }
+export type WaitEnd<V = FinalVerdict> =
+  | { kind: 'verdict'; verdict: V; failed: number }
   | { kind: 'limit'; failed: number; waitedMs: number }
   | { kind: 'unreadable'; failed: number; streak: number; last: string };
 
-export interface WaitDeps {
+export interface WaitDeps<V extends { kind: string } = WaitVerdict> {
   /** One poll; a throw is a failed poll, counted and retried, and never read as merged or closed (T-15-14). */
-  poll: () => WaitVerdict;
+  poll: () => V;
   now: () => number;
   sleep: (ms: number) => void;
   everyMs: number;
@@ -57,7 +57,7 @@ export interface WaitDeps {
 }
 
 /** Poll, sleep, poll again, until a verdict ends the wait, the limit passed or too many polls in a row failed. The first poll runs at once; a sleep never passes the limit. */
-export function waitLoop(deps: WaitDeps): WaitEnd {
+export function waitLoop<V extends { kind: string } = WaitVerdict>(deps: WaitDeps<V>): WaitEnd<Exclude<V, { kind: 'pending' }>> {
   const start = deps.now();
   const maxStreak = deps.failStreak ?? PR_WAIT_FAIL_STREAK;
   let failed = 0;
@@ -66,7 +66,7 @@ export function waitLoop(deps: WaitDeps): WaitEnd {
     try {
       const verdict = deps.poll();
       streak = 0; // a poll that answered, quiet or not, ends a run of failures
-      if (verdict.kind !== 'pending') return { kind: 'verdict', verdict, failed };
+      if (verdict.kind !== 'pending') return { kind: 'verdict', verdict: verdict as Exclude<V, { kind: 'pending' }>, failed };
     } catch (err) {
       failed += 1;
       streak += 1;
@@ -123,12 +123,12 @@ function loginOnly(text: string): string {
 }
 
 /** A synchronous sleep: the commands of the CLI are synchronous and nothing here needs a signal handler. */
-function sleepSync(ms: number): void {
+export function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 /** The limit in milliseconds: `pr.wait_minutes` (schema: '1' to '120'), else 120 minutes, and never more than the host's stop less the margin (A-Info), so the last line is printed before the host stops the run. */
-function limitOf(ctx: CommandContext): number {
+export function limitOf(ctx: CommandContext): number {
   const minutes = Number(ctx.snapshot.config?.pr?.wait_minutes ?? PR_WAIT_DEFAULT_MINUTES);
   const set = Number.isInteger(minutes) && minutes >= 1 && minutes <= 120 ? minutes : PR_WAIT_DEFAULT_MINUTES;
   return Math.min(set, PR_WAIT_HOST_STOP_MINUTES - PR_WAIT_MARGIN_MINUTES) * 60_000;

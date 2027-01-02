@@ -125,6 +125,17 @@ export function ledgerLoop(root: string, ticket: string, branch: string, pr: num
   return { loop, broken };
 }
 
+/** The loops the ledger of `ticket` holds on any of `branches`, by the number of a pull request of this repository. */
+export function ledgerLoops(root: string, ticket: string, branches: readonly string[]): Map<number, PrLoop> {
+  const loops = new Map<number, PrLoop>();
+  for (const branch of new Set(branches)) {
+    for (const { read } of ledgersOf(root, ticket, branch)) {
+      for (const { pr, repo, loop } of read.loops ?? []) if (repo === undefined) loops.set(pr, countedLoop(loops.get(pr), loop) ?? loop);
+    }
+  }
+  return loops;
+}
+
 /**
  * Puts `loop` into the ledger of `ticket` as the loop of pull request `pr`, or takes its line out without one, and commits the ledger alone. This checkout has to be on `branch`, the pull request's. Returns what
  * was done, or `why` nothing could be.

@@ -1,11 +1,11 @@
 // `accord pr feedback <pr> --out <name>`: everything that stands on a pull request goes into one quoted file under the git-ignored report folder, and stdout holds counts, states and logins alone, so no text of a comment
 // becomes a session's context. It needs no ticket, and reads only: nothing is written to GitHub. With `--unasked`, for a run nobody typed, the file holds no text of an account that may not drive one.
-import { approvalsOf, awaiting, feedbackFile, feedbackItems, leftOutOf, mayDrive, pullRequestOf } from '@accord-dev/accord-core';
-import type { Allows, PrFeedback, Reviewer } from '@accord-dev/accord-core';
+import { approvalsOf, awaiting, botName, countedLoop, feedbackFile, feedbackItems, leftOutOf, mayDrive, pullRequestOf, roundFeedback } from '@accord-dev/accord-core';
+import type { Allows, PrFeedback, PrLoop, Reviewer } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { ghRepoOf } from '../load/gh.js';
 import { readFeedback } from '../load/pr-feedback.js';
-import { heldOf, ledgerDismissed } from '../load/pr-work.js';
+import { heldOf, ledgerDismissed, ledgerLoop, readWork } from '../load/pr-work.js';
 import { originOf } from '../load/repos.js';
 import { checkAgentFile, DIFF_FOLDER, writeAgentFile } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
@@ -33,17 +33,18 @@ const named = (r: Reviewer): string => (r.login === '' ? '(deleted account)' : r
 // what the account `gh` acts as wrote is the person's own, and stays as the answers a judge reads beside the items
 const unasked: Allows = (who) => who === 'self' || mayDrive({ who, loopBot: false, typed: false });
 
-/** The lines about the pull request: counts, states, logins as they may be printed and the head's short sha, never a word of a comment or review. The item counts are those of the file. */
-function lines(feedback: PrFeedback, allows: Allows | undefined, noGraphql: boolean, dismissed: readonly string[] | undefined): string[] {
-  const { repo, number, state, head, threads } = feedback;
+/** The lines about the pull request: counts, states, logins as they may be printed and the head's short sha, never a word of a comment or review. The item counts are those of the file, which holds `listed`. */
+function lines(feedback: PrFeedback, listed: PrFeedback, allows: Allows | undefined, noGraphql: boolean, dismissed: readonly string[] | undefined): string[] {
+  const { repo, number, state, head } = feedback;
+  const { threads } = listed;
   const { approved, changes } = approvalsOf(feedback);
   const decided = [
     ...(approved.length === 0 ? [] : [`approved by ${approved.map(named).join(', ')}`]),
     ...(changes.length === 0 ? [] : [`changes requested by ${changes.map(named).join(', ')}`]),
   ];
-  const all = feedbackItems(feedback);
-  const items = allows === undefined ? all : all.filter((i) => allows(i.who));
-  const leftOut = allows === undefined ? [] : leftOutOf(feedback, allows).items;
+  const all = feedbackItems(listed);
+  const items = allows === undefined ? all : all.filter((i) => allows(i.who, i.login));
+  const leftOut = allows === undefined ? [] : leftOutOf(listed, allows).items;
   // judged over every item, since a comment left out of the file can still be the one that answers
   const waiting = awaiting(all, dismissed).filter((i) => items.includes(i)).length;
   const resolved = threads.filter((t) => t.isResolved).length;
@@ -71,7 +72,16 @@ function dismissedInLedgers(ctx: CommandContext, repo: string, number: number, h
   return ledgerDismissed(ctx.root, [head, ...claim], number, here ? undefined : repo);
 }
 
-export function prFeedback(ctx: CommandContext, pr: string, options: { out: string; unasked?: boolean }): number {
+/** The loop of a bot's reviews on the pull request: the record of this clone, and for one of this repository the ledger of the ticket its branch is of; where both hold one, the one that counts the most. */
+function loopOf(ctx: CommandContext, repo: string, number: number, branch: string): PrLoop | undefined {
+  const key = `${repo}#${number}`.toLowerCase();
+  const entry = Object.entries(readWork(ctx.root).work.pulls).find(([pull]) => pull.toLowerCase() === key)?.[1];
+  if (originSlug(ctx.root)?.toLowerCase() !== repo.toLowerCase()) return entry?.loop;
+  const id = entry?.ticket ?? sliceOfBranch(branch)?.id ?? Object.keys(ctx.snapshot.tickets).find((ticket) => branchOf(ctx.snapshot, ticket) === branch);
+  return countedLoop(entry?.loop, id === undefined ? undefined : ledgerLoop(ctx.root, id, branch, number).loop);
+}
+
+export function prFeedback(ctx: CommandContext, pr: string, options: { out: string; unasked?: boolean; round?: boolean }): number {
   // what would refuse the file is found before anything is read
   checkAgentFile(ctx.root, DIFF_FOLDER, options.out);
   const { repo, number } = targetOf(ctx.root, pr, 'pr feedback');
@@ -81,11 +91,25 @@ export function prFeedback(ctx: CommandContext, pr: string, options: { out: stri
     say(`pr feedback: not read (${shown(read.failed)})`);
     return 2;
   }
-  const allows = options.unasked === true ? unasked : undefined;
+  let listed = read.feedback;
+  let allows = options.unasked === true ? unasked : undefined;
+  const loop = options.round === true ? loopOf(ctx, repo, number, read.pull.branch) : undefined;
+  const round = loop?.rounds.at(-1);
+  if (options.round === true) {
+    if (loop === undefined || round === undefined) {
+      say(`pr feedback: no round of a bot review is recorded for ${repo}#${number}; accord pr request opens one`);
+      return 2;
+    }
+    listed = roundFeedback(read.feedback, round, loop.bot);
+    // the named bot of a loop may drive it, as Copilot may anywhere; another bot's reply inside one of its threads may not
+    if (allows !== undefined) allows = (who, login) => who === 'self' || mayDrive({ who, loopBot: botName(login) === botName(loop.bot), typed: false });
+  }
   // an item whose draft the owner rejected stands as handled, so that no later run drafts it again
   const dismissed = [...(heldOf(ctx.root).get(`${repo}#${number}`.toLowerCase())?.dismissed ?? []), ...dismissedInLedgers(ctx, repo, number, read.pull.branch)];
-  const path = writeAgentFile(ctx.root, DIFF_FOLDER, options.out, feedbackFile(read.feedback, allows, dismissed));
-  for (const line of lines(read.feedback, allows, read.noGraphql === true, dismissed)) say(line);
+  const declined = loop === undefined ? undefined : (loop.declined ?? []);
+  const path = writeAgentFile(ctx.root, DIFF_FOLDER, options.out, feedbackFile(listed, allows, dismissed, declined));
+  for (const line of lines(read.feedback, listed, allows, read.noGraphql === true, dismissed)) say(line);
+  if (loop !== undefined) say(`round: ${loop.rounds.length} with ${loop.bot}`);
   say(`file: ${path}`);
   return 0;
 }

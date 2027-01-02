@@ -8,8 +8,8 @@ import { selvesOf } from './pr-work.js';
 // `--jq` prints one object per line, page after page; only the fields read are asked for
 const WRITTEN = 'author_association, user: (if .user == null then null else {login: .user.login, type: .user.type} end)';
 const PULL_JQ = '{number: .number, state: .state, merged: (.merged // false), head: .head.sha, author: (.user.login // ""), branch: .head.ref, from: (.head.repo.full_name // "")}';
-const REVIEWS_JQ = `.[] | {id, state, body, submitted_at, ${WRITTEN}}`;
-const INLINE_JQ = `.[] | {id, in_reply_to_id, body, path, line, original_line, created_at, ${WRITTEN}}`;
+const REVIEWS_JQ = `.[] | {id, state, body, submitted_at, commit_id, ${WRITTEN}}`;
+const INLINE_JQ = `.[] | {id, in_reply_to_id, pull_request_review_id, body, path, line, original_line, created_at, ${WRITTEN}}`;
 const COMMENTS_JQ = `.[] | {id, body, created_at, ${WRITTEN}}`;
 const THREADS_JQ = '.data.repository.pullRequest.reviewThreads.nodes[] | {id, isResolved, isOutdated, viewerCanResolve, first: .comments.nodes[0].databaseId}';
 
@@ -66,10 +66,14 @@ function inlineOf(row: Json): RawInline {
   const replyTo = absent(row.in_reply_to_id, whole);
   // an outdated comment has no line in today's diff and keeps the one it was written on
   const line = absent(row.line, whole) ?? absent(row.original_line, whole);
-  return { ...noteOf(row, 'created_at'), ...(replyTo === undefined ? {} : { replyTo }), path: text(row.path), ...(line === undefined ? {} : { line }) };
+  const review = absent(row.pull_request_review_id, whole);
+  return { ...noteOf(row, 'created_at'), ...(replyTo === undefined ? {} : { replyTo }), ...(review === undefined ? {} : { review }), path: text(row.path), ...(line === undefined ? {} : { line }) };
 }
 
-const reviewOf = (row: Json): RawReview => ({ ...noteOf(row, 'submitted_at'), state: text(row.state) });
+function reviewOf(row: Json): RawReview {
+  const commit = absent(row.commit_id, text);
+  return { ...noteOf(row, 'submitted_at'), state: text(row.state), ...(commit === undefined ? {} : { commit }) };
+}
 
 /** A thread that holds no comment answers null for its first one, and has nothing to be joined with. */
 function threadStates(answer: string): RawThread[] {
@@ -146,4 +150,31 @@ export function readReviews(root: string, env: NodeJS.ProcessEnv, repo: string, 
   } catch (e) {
     return { failed: ghFirstLine(e) };
   }
+}
+
+// what the wait for a bot's review reads: the fields as GitHub names them, so that core judges the answer itself, and of all texts the review summaries alone
+const ROUND_PULL_JQ = '{state: .state, merged: (.merged // false), head: .head.sha, branch: .head.ref}';
+const ROUND_REVIEWS_JQ = `.[] | {id, commit_id, body, copilot_code_review_effort, ${WRITTEN}}`;
+const ROUND_INLINE_JQ = `.[] | {id, pull_request_review_id, in_reply_to_id, path, line, original_line, ${WRITTEN}}`;
+const ROUND_COMMENTS_JQ = `.[] | {id, ${WRITTEN}}`;
+
+/** What a wait needs of the pull request itself. */
+export interface RoundPull {
+  state: RawFeedback['state'];
+  branch: string;
+}
+
+/** Pull request `n` of `repo`. Throws what `gh` throws, and for an answer of another shape. */
+export function readRoundPull(gh: (args: string[]) => string, repo: string, n: number): RoundPull {
+  const [pull] = rows(gh(['api', `repos/${repo}/pulls/${n}`, '--jq', ROUND_PULL_JQ]));
+  if (pull === undefined) bad();
+  return { state: flag(pull.merged) ? 'merged' : text(pull.state) === 'open' ? 'open' : 'closed', branch: text(pull.branch) };
+}
+
+/** The reviews, inline comments and conversation comments of a pull request as rows. The reviews come first: a review that arrives between two reads is then either not seen yet or seen with its comments. */
+export function readRound(gh: (args: string[]) => string, repo: string, n: number): { reviews: Json[]; inline: Json[]; comments: Json[] } {
+  const list = (path: string, jq: string): Json[] => rows(gh(['api', `repos/${repo}/${path}`, '--paginate', '--jq', jq]));
+  const reviews = list(`pulls/${n}/reviews`, ROUND_REVIEWS_JQ);
+  const inline = list(`pulls/${n}/comments`, ROUND_INLINE_JQ);
+  return { reviews, inline, comments: list(`issues/${n}/comments`, ROUND_COMMENTS_JQ) };
 }

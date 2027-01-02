@@ -30,6 +30,7 @@ import { prReview } from './commands/pr-review.js';
 import type { ReviewOptions } from './commands/pr-review.js';
 import { prThreadFix } from './commands/pr-thread.js';
 import { prWait } from './commands/pr-wait.js';
+import { prWaitBot } from './commands/pr-wait-bot.js';
 import { sliceOpen } from './commands/slice-tree.js';
 import { taskClean, taskMerge, taskOpen } from './commands/task-tree.js';
 import { waves } from './commands/waves.js';
@@ -578,9 +579,16 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     });
   prGroup
     .command('wait <id>')
-    .description("follow a ticket's pull request with gh, asking every 45 seconds and running no model, and end on the first of: merged, closed, new feedback from a collaborator, a failed check, or the limit (pr.wait_minutes); the last line printed is pr-wait: <merged|closed|feedback|ci-failed|limit> ...; reads only, writes nothing; exit 2 when gh is missing or not logged in or no pull request has the ticket's branch")
-    .action((id: string) => {
-      setCode(prWait(preflight(opts), id));
+    .description("follow a ticket's pull request with gh, asking every 45 seconds and running no model, and end on the first of: merged, closed, new feedback from a collaborator, a failed check, or the limit (pr.wait_minutes); the last line printed is pr-wait: <merged|closed|feedback|ci-failed|limit> ...; reads only, writes nothing; exit 2 when gh is missing or not logged in or no pull request has the ticket's branch; with --bot it waits instead for that bot's review of the head of the open round of accord pr request, reads with REST only and finishes the round in accord's record: the last line is pr-wait: <bot-review|bot-clean|bot-failed|merged|closed|limit> ..., a failed check does not end it, no word of the review is printed, and exit 2 also when no round is open")
+    .option('--bot <name>', 'wait for the review of this bot, copilot or the account name of another one')
+    .option('--pr <n>', "with --bot: the slice's pull request; without it the lowest open one with an open round")
+    .action((id: string, o: { bot?: string; pr?: string }) => {
+      if (o.bot === undefined) {
+        if (o.pr !== undefined) throw new UsageError('--pr goes with --bot: without it the wait follows every pull request of the ticket');
+        setCode(prWait(preflight(opts), id));
+        return;
+      }
+      setCode(prWaitBot(preflight(opts), id, { bot: o.bot, ...(o.pr === undefined ? {} : { pr: o.pr }) }));
     });
   prGroup
     .command('thread-fix <id>')
@@ -597,7 +605,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description("read every review, inline review thread and conversation comment of a pull request (a number of this repository, or its https://github.com/<owner>/<repo>/pull/<n> link) with gh into one quoted file that names who wrote each, its state and its link; prints pull request:, reviews:, items:, threads: and file: lines and no text of any comment; needs no ticket and writes nothing to GitHub; exit 2 with pr feedback: not read (<why>) and no file when any page cannot be read")
     .requiredOption('--out <file>', 'the name of the file, written to the report folder (.accord-reports/_diff/, git-ignored): a bare name, never a path')
     .option('--unasked', 'for a run nobody typed: the file holds the items of the owner, members, collaborators and Copilot, and those of anybody else stand as counts without their text')
-    .action((pr: string, o: { out: string; unasked?: boolean }) => {
+    .option('--round', "the file holds one round of the bot review loop alone: the threads the bot's review opened, its summary text as one item, and under ## Declined before each item the loop declined with its reason")
+    .action((pr: string, o: { out: string; unasked?: boolean; round?: boolean }) => {
       setCode(prFeedback(preflight(opts), pr, o));
     });
 

@@ -2,8 +2,8 @@
 // tables hold every case in which one must not go out.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { countedLoop, levelFor, levelInstead, levelsIn, loopYes, nextBotRound, ranAtMax, sameRounds } from '../src/index.js';
-import type { LoopRound, NextBotRound, PrLoop } from '../src/index.js';
+import { countedLoop, formatWork, levelFor, levelInstead, levelsIn, loopBotItem, loopEnd, loopYes, nextBotRound, parseWork, ranAtMax, sameRounds, withDeclined, withNoPoint, withoutDeclined } from '../src/index.js';
+import type { LoopEnd, LoopEndFacts, LoopRound, NextBotRound, PrLoop, Who } from '../src/index.js';
 
 const sha = (n: number): string => n.toString(16).padStart(40, '0');
 const done = (n: number): LoopRound => ({ head: sha(n), after: n * 10, level: 'lite', review: n * 10 + 1 });
@@ -188,4 +188,94 @@ it('risk:cost the levels GitHub lists are read out of its sentence, and a senten
   expect(levelsIn(live)).toEqual(['adaptive', 'lite', 'balanced', 'max']);
   expect(levelsIn('Available review efforts: Lite, turbo, balanced')).toEqual(['lite', 'balanced']);
   for (const message of ['', 'The requested review effort is not available.', 'Available review efforts:']) expect(levelsIn(message), message).toEqual([]);
+});
+
+const key = (ref: string): string => `${ref}:1:0123456789abcdef`;
+const declinedOf = (...refs: string[]): PrLoop['declined'] => refs.map((ref) => ({ key: key(ref), reason: 'not so' }));
+const ended = (over: Partial<LoopEndFacts> = {}): LoopEnd => loopEnd({ loop: loopOf(1), verdict: 'items', items: ['discussion_r1', 'discussion_r2'], fixed: new Set(), moved: false, cap: 5, ...over });
+const BOTH: Partial<PrLoop> = { declined: declinedOf('discussion_r1', 'discussion_r2') };
+
+describe('where a loop stands', () => {
+  it('risk:complex-branching nothing asked yet is not started, and an open round is waited for', () => {
+    expect(ended({ loop: undefined })).toBe('not started');
+    expect(ended({ loop: loopOf(0) })).toBe('not started');
+    expect(ended({ loop: { bot: 'copilot', rounds: [done(1), { head: sha(2), after: 20 }] } })).toBe('waiting');
+  });
+
+  it('risk:complex-branching a clean review ends it, and a review that could not be done or is gone is failed', () => {
+    expect(ended({ verdict: 'clean', items: [] })).toBe('clean');
+    expect(ended({ verdict: 'failed', items: [] })).toBe('failed');
+    expect(ended({ verdict: undefined, items: [] })).toBe('failed');
+  });
+
+  it('risk:complex-branching a round whose items are all declined, with the head unmoved, ends it', () => {
+    expect(ended({ loop: loopOf(1, BOTH) })).toBe('declined');
+    // raised again and declined again, each time with the ref of that round
+    expect(ended({ loop: loopOf(2, { declined: declinedOf('discussion_r9', 'discussion_r1', 'discussion_r2') }) })).toBe('declined');
+    expect(ended({ loop: loopOf(1, BOTH), moved: true })).toBe('goes on');
+  });
+
+  it('risk:complex-branching one fixed item, or one with no answer, goes on', () => {
+    expect(ended({ loop: loopOf(1, { declined: declinedOf('discussion_r1') }), fixed: new Set(['discussion_r2']) })).toBe('goes on');
+    expect(ended({ loop: loopOf(1, { declined: declinedOf('discussion_r1') }) })).toBe('goes on');
+    // a fix changed code, whatever was said of it before
+    expect(ended({ loop: loopOf(1, BOTH), fixed: new Set(['discussion_r1']) })).toBe('goes on');
+  });
+
+  it('risk:cost at the cap an answered round is cap, and an unanswered one is still to be handled', () => {
+    const answered = { fixed: new Set(['discussion_r1', 'discussion_r2']) };
+    expect(ended({ ...answered, loop: loopOf(5) })).toBe('cap');
+    expect(ended({ ...answered, loop: loopOf(1), cap: 1 })).toBe('cap');
+    // the owner's yes opened five more
+    expect(ended({ ...answered, loop: loopOf(5, { until: 10 }) })).toBe('goes on');
+    expect(ended({ loop: loopOf(5) })).toBe('goes on');
+    // an end the owner named comes before the cap
+    expect(ended({ loop: loopOf(5, BOTH) })).toBe('declined');
+  });
+
+  it('risk:regression a summary that holds no point counts as nothing', () => {
+    const silent = { noPoint: [key('pullrequestreview-9')] };
+    expect(ended({ loop: loopOf(1, silent), items: ['pullrequestreview-9'] })).toBe('clean');
+    expect(ended({ loop: loopOf(1, silent), items: ['pullrequestreview-9'], moved: true })).toBe('clean');
+    expect(ended({ loop: loopOf(1, { ...silent, ...BOTH }), items: ['pullrequestreview-9', 'discussion_r1'] })).toBe('declined');
+    expect(ended({ loop: loopOf(1, silent), items: ['pullrequestreview-9', 'discussion_r1'], fixed: new Set(['discussion_r1']) })).toBe('goes on');
+  });
+});
+
+describe('what of a pull request is the loop bot\'s', () => {
+  const by = (who: Who, login: string): { who: Who; login: string } => ({ who, login });
+  const bot = by('copilot', 'Copilot');
+  const other = by('bot', 'some-bot[bot]');
+  const me = by('self', 'me');
+
+  it('risk:consent an item is the bot\'s only when it opened it and nobody but it and this account wrote in it', () => {
+    expect(loopBotItem(loopOf(1), [bot])).toBe(true);
+    expect(loopBotItem(loopOf(1), [bot, me, by('copilot', 'copilot-pull-request-reviewer[bot]')])).toBe(true);
+    expect(loopBotItem(loopOf(1, { bot: 'some-bot' }), [other])).toBe(true);
+    expect(loopBotItem(loopOf(1), [])).toBe(false);
+    expect(loopBotItem(loopOf(1), [other])).toBe(false);
+    expect(loopBotItem(loopOf(1), [me])).toBe(false);
+    for (const who of ['person', 'outsider'] as const) {
+      expect(loopBotItem(loopOf(1), [bot, by(who, 'dana')]), who).toBe(false);
+      expect(loopBotItem(loopOf(1), [by(who, 'dana'), bot]), who).toBe(false);
+    }
+    // a person's account named like the bot is a person
+    expect(loopBotItem(loopOf(1), [by('person', 'copilot')])).toBe(false);
+    expect(loopBotItem(loopOf(1, { closed: true }), [bot])).toBe(false);
+    expect(loopBotItem(undefined, [bot])).toBe(false);
+  });
+
+  it('risk:regression the declined and the silent items of a loop are kept once each, and read back from the record', () => {
+    const first = withDeclined(loopOf(1), [{ key: key('discussion_r1'), path: 'src/a.ts', line: 3, reason: 'a' }, { key: key('discussion_r2'), reason: 'b' }]);
+    const again = withDeclined(first, [{ key: 'discussion_r1:5:aaaaaaaaaaaaaaaa', reason: 'c' }]);
+    expect(again.declined?.map((d) => d.reason)).toEqual(['b', 'c']);
+    expect(withoutDeclined(again, ['discussion_r1', 'discussion_r2'])).not.toHaveProperty('declined');
+    const silent = withNoPoint(withNoPoint(again, key('pullrequestreview-9')), key('pullrequestreview-9'));
+    expect(silent.noPoint).toEqual([key('pullrequestreview-9')]);
+
+    const read = (loop: unknown): PrLoop | undefined => parseWork(formatWork({ version: 1, pulls: { 'acme/app#12': { ticket: 'T-1', at: 'now', held: [], loop: loop as PrLoop } } })).work.pulls['acme/app#12']?.loop;
+    expect(read(silent)).toEqual(silent);
+    // only a summary is ever silent
+    expect(read({ ...silent, noPoint: [key('discussion_r1'), 'pullrequestreview-9', 7, key('pullrequestreview-9')] })?.noPoint).toEqual([key('pullrequestreview-9')]);
+  });
 });

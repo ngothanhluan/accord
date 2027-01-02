@@ -21,6 +21,8 @@ import { conventionsWrite } from './commands/conventions.js';
 import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-write.js';
 import { pr, prReady, prUpdate } from './commands/pr.js';
 import { prLink } from './commands/pr-link.js';
+import { prLoop } from './commands/pr-loop.js';
+import type { LoopOptions } from './commands/pr-loop.js';
 import { prFeedback } from './commands/pr-feedback.js';
 import { prReply } from './commands/pr-reply.js';
 import { prRequest } from './commands/pr-request.js';
@@ -554,7 +556,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   // Phase 8.1 D-01, D-03: the title and the body file of a ticket's pull request, from the team's template and what the ticket knows; `gh pr create` itself stays in the skills.
   // Phase 15 D-22: `pr` is a group so `pr wait <id>` can sit beside the body builder; `accord pr <id>` still means `accord pr build <id>`.
-  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says, request opens one round of a bot's review loop, auto-start turns the automatic start off or on for you in this clone");
+  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says, request opens one round of a bot's review loop, loop says whether that loop is over and what it did, auto-start turns the automatic start off or on for you in this clone");
   prGroup
     .command('build <id>', { isDefault: true })
     .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, create: gh pr create ..., template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title:, body-file: and create: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs the create: line")
@@ -645,6 +647,16 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--head <sha>', 'the commit the review is meant for: refused when it is not the head of the pull request')
     .action((id: string, o: RequestOptions) => {
       setCode(prRequest(preflight(opts), id, o));
+    });
+
+  prGroup
+    .command('loop <id>')
+    .description("say where the loop of a bot's reviews on a pull request of a ticket stands: loop: #<n> <not started|waiting|clean|declined|goes on|cap|failed|closed> with the next command, then each round with its head, the level asked and the level the review names, what was fixed with its commit, declined with the reason, left open, and the comments of people that wait; reads with gh and writes nothing to GitHub, and no word of the bot is printed; exit 2 with unavailable: <why> when a read fails")
+    .requiredOption('--pr <n>', 'the pull request the loop is on')
+    .option('--out <file>', "also write the text of the loop's threads and summaries into the git-ignored report folder: a bare name, never a path")
+    .option('--close', 'end the loop: the next request starts at round 1 and asks for its own yes; exit 1 with not closed: <why> when the ledger that holds the loop cannot be written')
+    .action((id: string, o: LoopOptions) => {
+      setCode(prLoop(preflight(opts), id, o));
     });
 
   prGroup

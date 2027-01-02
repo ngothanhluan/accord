@@ -5,6 +5,7 @@
 import { FULL_SHA } from '../model/sha.js';
 import { botName, shownLogin } from './author.js';
 import type { Who } from './author.js';
+import type { BotVerdict } from './bot.js';
 import type { ConfigLevel, Posting } from './levels.js';
 
 /** The levels GitHub names. `max` is the dearest, and `adaptive` lets Copilot pick a level up to max, so no key names either. */
@@ -172,4 +173,38 @@ export const withNoPoint = (loop: PrLoop, key: string): PrLoop => ({ ...loop, no
 export function withDeclined(loop: PrLoop, items: readonly DeclinedItem[]): PrLoop {
   const kept = withoutDeclined(loop, items.map((i) => refOf(i.key))).declined ?? [];
   return { ...loop, declined: [...kept, ...items] };
+}
+
+/** Where a loop stands: over as `clean` or `declined`, stopped for the owner as `cap` or `failed`, or on the way. */
+export type LoopEnd = 'not started' | 'waiting' | 'clean' | 'declined' | 'goes on' | 'cap' | 'failed';
+
+export interface LoopEndFacts {
+  loop: PrLoop | undefined;
+  /** What the review of the last round gave, absent when it was not found. */
+  verdict?: BotVerdict['kind'];
+  /** The refs of that review's items. */
+  items: readonly string[];
+  /** The refs a fix is recorded for. */
+  fixed: ReadonlySet<string>;
+  /** The head holds a change of code since the commit the last round reviewed. */
+  moved: boolean;
+  /** `review.bot_rounds`. */
+  cap: number;
+}
+
+/** Where the loop stands after its last round. A summary with no point counts as no item, and a fix as a change whatever was said of the item before. */
+export function loopEnd({ loop, verdict, items, fixed, moved, cap }: LoopEndFacts): LoopEnd {
+  const last = loop?.rounds.at(-1);
+  if (loop === undefined || last === undefined) return 'not started';
+  if (last.review === undefined) return 'waiting';
+  if (verdict === 'clean') return 'clean';
+  if (verdict !== 'items') return 'failed';
+  const silent = new Set((loop.noPoint ?? []).map(refOf));
+  const declined = new Set((loop.declined ?? []).map((d) => refOf(d.key)));
+  const left = items.filter((ref) => fixed.has(ref) || !silent.has(ref));
+  if (left.length === 0) return 'clean';
+  if (!moved && left.every((ref) => !fixed.has(ref) && declined.has(ref))) return 'declined';
+  // an item with no answer yet is still to be handled, at the cap as before it
+  if (left.every((ref) => fixed.has(ref) || declined.has(ref)) && loop.rounds.length >= Math.max(cap, loop.until ?? 0)) return 'cap';
+  return 'goes on';
 }

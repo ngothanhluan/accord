@@ -17,6 +17,8 @@ export interface InlineSpec {
   path?: string;
   line?: number | null;
   originalLine?: number | null;
+  /** The id of the review the comment was sent with. */
+  review?: number;
 }
 
 export interface FeedbackReviewSpec {
@@ -25,6 +27,8 @@ export interface FeedbackReviewSpec {
   body?: string;
   at?: string;
   state?: string;
+  /** The commit the review is of. */
+  commit?: string;
 }
 
 export interface ConversationSpec {
@@ -70,11 +74,12 @@ export function feedbackAnswers(spec: FeedbackSpec = {}): Record<Endpoint, strin
   return {
     user: (spec.viewer ?? 'me') + '\n',
     pull: lines([{ number: spec.pull?.number ?? 12, state: spec.pull?.state ?? 'open', merged: spec.pull?.merged ?? false, head: spec.pull?.head ?? HEAD, author: spec.pull?.author ?? 'me', branch: spec.pull?.branch ?? 't/T-1', from: spec.pull?.from ?? 'acme/app' }]),
-    reviews: lines((spec.reviews ?? []).map((r) => ({ id: r.id, state: r.state ?? 'COMMENTED', body: r.body ?? '', submitted_at: r.state === 'PENDING' ? null : (r.at ?? AT), ...author(r.by) }))),
+    reviews: lines((spec.reviews ?? []).map((r) => ({ id: r.id, state: r.state ?? 'COMMENTED', body: r.body ?? '', submitted_at: r.state === 'PENDING' ? null : (r.at ?? AT), ...(r.commit === undefined ? {} : { commit_id: r.commit }), ...author(r.by) }))),
     inline: lines(
       inline.map((c) => ({
         id: c.id,
         in_reply_to_id: c.replyTo ?? null,
+        pull_request_review_id: c.review ?? null,
         body: c.body ?? 'a remark',
         path: c.path ?? 'src/a.ts',
         line: c.line === undefined ? 7 : c.line,

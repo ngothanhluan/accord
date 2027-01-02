@@ -1,0 +1,9 @@
+{
+  "source": "live",
+  "status": 422,
+  "body": {
+    "message": "The requested review effort is not available for this pull request. Available review efforts: adaptive, lite, balanced, max.",
+    "status": "422",
+    "failure_reason": "INVALID_REVIEW_EFFORT"
+  }
+}

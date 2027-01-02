@@ -774,7 +774,7 @@ const HINTS: Record<string, string> = {
   'accord-debug': '[ticket id] [failure]',
   'accord-config': '[area]',
   'accord-onboard': '[no arguments]',
-  'accord-resolve-pr': '<PR | ticket id>',
+  'accord-resolve-pr': '<PR | ticket id> [--loop <bot>]',
   'accord-review-pr': '<PR | branch>',
   'accord-designer': '<ticket id>',
 };
@@ -799,7 +799,7 @@ describe('argument hints', () => {
     expect(Object.keys(HINTS).sort()).toEqual(['accord', 'accord-audit', 'accord-config', 'accord-debug', 'accord-designer', 'accord-onboard', 'accord-resolve-pr', 'accord-review-pr', 'accord-upgrade']);
     expect(Object.values(HINTS).filter((h) => typeof h !== 'string' || h === '')).toEqual([]);
     const by = (name: string) => skillMds.filter((f) => baseOf(dirOf(f.path)) === name).map((f) => frontmatter(f.text)?.['argument-hint']);
-    expect([...new Set(by('accord-resolve-pr'))]).toEqual(['<PR | ticket id>']);
+    expect([...new Set(by('accord-resolve-pr'))]).toEqual(['<PR | ticket id> [--loop <bot>]']);
     for (const name of Object.keys(HINTS)) expect(by(name).every((h) => typeof h === 'string' && h.length > 0), `${name} shows a hint in both directories`).toBe(true);
   });
 

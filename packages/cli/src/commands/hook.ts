@@ -83,8 +83,8 @@ function beginsWork(event: 'session-start' | 'session-resume', source: string | 
  * The pull requests that wait for the person, for the checkout `root`. Nothing is read for a subagent, which has an `agent_id`, or while the person has switched accord off, even in a session
  * that typed /accord since.
  */
-function waitingPrLines(at: PrContext, root: string, agentId: string | undefined): string[] {
-  return agentId !== undefined || isOff(root) ? [] : prLines(at, root, prReadLimitMs()).lines;
+function waitingPrLines(at: PrContext, root: string, agentId: string | undefined, limitMs = prReadLimitMs()): string[] {
+  return agentId !== undefined || isOff(root) ? [] : prLines(at, root, limitMs).lines;
 }
 
 /** Their lines after a session start or resume that begins work, for the checkout the hook run acts on. A folder that cannot be read gives no line, as a failed read does. */
@@ -92,7 +92,10 @@ function writePrLines(ctx: CommandContext, event: 'session-start' | 'session-res
   try {
     const input = hookInput(ctx);
     if (!beginsWork(event, input?.source)) return;
-    for (const line of waitingPrLines(ctx, hookFolder(ctx, input?.cwd), input?.agent_id)) ctx.stdout.write(line + '\n');
+    // finding the checkout is a git read too, so the limit of the read starts before it
+    const from = Date.now();
+    const root = hookFolder(ctx, input?.cwd);
+    for (const line of waitingPrLines(ctx, root, input?.agent_id, prReadLimitMs() - (Date.now() - from))) ctx.stdout.write(line + '\n');
   } catch {
     // a pull request read never changes how a session starts
   }

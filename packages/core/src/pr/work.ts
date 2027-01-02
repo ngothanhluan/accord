@@ -1,4 +1,4 @@
-// The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted, the items whose draft the owner rejected, and the accounts a reply was posted under. Pure: the host reads and writes the file; this imports no Node built-in
+// The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted, the items whose draft the owner rejected, the loop of a bot's reviews (loop.ts), and the accounts a reply was posted under. Pure: the host reads and writes the file; this imports no Node built-in
 // module and reads no clock. What the file holds goes out in the owner's name after a yes, so every field is checked on the way in.
 // A cloud session keeps its drafts in the ticket's ledger (work-ledger.ts); the record then holds only which of those the owner was shown here.
 
@@ -6,9 +6,11 @@ import { fnv1a64 } from '../gate/hash.js';
 import { FULL_SHA } from '../model/sha.js';
 import { REPLY_KINDS } from './levels.js';
 import type { ReplyKind } from './levels.js';
+import { REVIEW_LEVELS } from './loop.js';
+import type { DeclinedItem, LoopRound, PrLoop, ReviewLevel } from './loop.js';
 import { THREAD_REF } from './thread.js';
 
-/** The most pull requests the record holds, and the most drafts of one of them. */
+/** The most pull requests the record holds besides those with an open loop, and the most drafts of one of them. */
 export const WORK_PULLS_MAX = 50;
 export const WORK_HELD_MAX = 200;
 /** The longest text a reply may have, in characters: under GitHub's limit, with room for the attribution line. */
@@ -25,7 +27,7 @@ export interface HeldReply {
 
 /**
  * What the record holds of one pull request. `at` is its last change, `closed` that it was merged or closed when last read, and `listed` the time of the newest draft the owner was last shown a list of: a draft
- * held after it was not on that list. `shown` are the marks of the drafts out of the ticket's ledger that list held: their time is written by whoever pushed them, so only what they say tells them apart. `dismissed` are the keys of the items whose draft the owner rejected: no line names one until its newest comment is another.
+ * held after it was not on that list. `shown` are the marks of the drafts out of the ticket's ledger that list held: their time is written by whoever pushed them, so only what they say tells them apart. `dismissed` are the keys of the items whose draft the owner rejected: no line names one until its newest comment is another. `loop` counts the reviews asked of a bot.
  */
 export interface PullWork {
   ticket: string;
@@ -34,14 +36,17 @@ export interface PullWork {
   listed?: string;
   shown?: string[];
   dismissed?: string[];
+  loop?: PrLoop;
   held: HeldReply[];
 }
 
 /**
- * `pulls` is keyed `<owner>/<repo>#<n>`. `selves` are the logins GitHub answered a posted reply with where a session cannot be sure under which account it writes: their comments are the owner's side.
+ * `pulls` is keyed `<owner>/<repo>#<n>`. `selves` are the logins GitHub answered a posted reply with where a session cannot be sure under which account it writes: their comments are the owner's side. `lost` says
+ * that a record before this one could not be read whole, so a pull request with no loop here may have had rounds that are counted nowhere.
  */
 export interface PrWork {
   version: 1;
+  lost?: true;
   pulls: Record<string, PullWork>;
   selves?: string[];
 }
@@ -84,8 +89,52 @@ export function heldReply(value: unknown): HeldReply | undefined {
   return { keys: keys as string[], kind: kind as ReplyKind, body, ...(commit === undefined ? {} : { commit }), at };
 }
 
+/** The most of a declined item's reason and path that is read. */
+const REASON_MAX = 2000;
+const PATH_MAX = 1000;
+const LEVEL_WORD = /^[a-z]{1,20}$/;
+
+const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+
+/** A round with its known fields, or undefined without the two that place it. A level or review id that does not read is left out: without its review id a round stays open, which asks for nothing. */
+function loopRound(value: unknown): LoopRound | undefined {
+  const o = object(value);
+  if (o === undefined) return undefined;
+  const { head, after, level, used, review } = o;
+  if (typeof head !== 'string' || !FULL_SHA.test(head) || !count(after)) return undefined;
+  return {
+    head,
+    after,
+    ...(REVIEW_LEVELS.includes(level as ReviewLevel) ? { level: level as ReviewLevel } : {}),
+    ...(typeof used === 'string' && LEVEL_WORD.test(used) ? { used } : {}),
+    ...(count(review) && review > 0 ? { review } : {}),
+  };
+}
+
+function declinedItem(value: unknown): DeclinedItem[] {
+  const o = object(value);
+  if (o === undefined) return [];
+  const { key, path, line, reason } = o;
+  if (typeof key !== 'string' || itemKey(key) === undefined || !filled(reason)) return [];
+  // a path is printed on a line of its own, so one with a control character is left out
+  const plainPath = filled(path) && path.length <= PATH_MAX && !/[\p{Cc}\u2028\u2029]/u.test(path);
+  return [{ key, ...(plainPath ? { path } : {}), ...(count(line) && line > 0 ? { line } : {}), reason: reason.slice(0, REASON_MAX) }];
+}
+
+/** The loop of an entry, or undefined when its count cannot be trusted: one round that does not read takes the loop with it, never the round alone. A yes, or rounds opened by one, count only as they are written. */
+export function prLoop(value: unknown): PrLoop | undefined {
+  const o = object(value);
+  if (o === undefined || typeof o.bot !== 'string' || !LOGIN.test(o.bot) || !Array.isArray(o.rounds)) return undefined;
+  const rounds = o.rounds.map(loopRound);
+  if (!rounds.every((r): r is LoopRound => r !== undefined)) return undefined;
+  const declined = Array.isArray(o.declined) ? o.declined.flatMap(declinedItem).slice(-WORK_HELD_MAX) : [];
+  // only a review's summary is ever said to hold no point, so a key of anything else silences nothing
+  const noPoint = Array.isArray(o.noPoint) ? o.noPoint.filter((k): k is string => typeof k === 'string' && itemKey(k)?.ref.startsWith('pullrequestreview-') === true).slice(-WORK_HELD_MAX) : [];
+  return { bot: o.bot, rounds, ...(count(o.until) ? { until: o.until } : {}), ...(o.yes === true ? { yes: true as const } : {}), ...(declined.length === 0 ? {} : { declined }), ...(noPoint.length === 0 ? {} : { noPoint }), ...(o.closed === true ? { closed: true as const } : {}) };
+}
+
 /**
- * The record a file holds. Nothing of it throws: what is not known is dropped, and `whole` is false when something that could have held a draft was dropped, so that the host keeps the file aside before it writes a
+ * The record a file holds. Nothing of it throws: what is not known is dropped, and `whole` is false when a draft, something that could have held one, or a loop was dropped, so that the host keeps the file aside before it writes a
  * new one. A missing file is an empty, whole record.
  */
 export function parseWork(text: string | undefined): { work: PrWork; whole: boolean } {
@@ -108,13 +157,16 @@ export function parseWork(text: string | undefined): { work: PrWork; whole: bool
     }
     const held = pull.held.map(heldReply).filter((h): h is HeldReply => h !== undefined);
     if (held.length !== pull.held.length) whole = false;
+    const loop = pull.loop === undefined ? undefined : prLoop(pull.loop);
+    if (pull.loop !== undefined && loop === undefined) whole = false;
     const shown = Array.isArray(pull.shown) ? pull.shown.filter((m): m is string => typeof m === 'string' && MARK.test(m)).slice(-WORK_HELD_MAX) : [];
     const dismissed = Array.isArray(pull.dismissed) ? pull.dismissed.filter((k): k is string => typeof k === 'string' && itemKey(k) !== undefined).slice(-WORK_HELD_MAX) : [];
-    work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), ...(shown.length === 0 ? {} : { shown }), ...(dismissed.length === 0 ? {} : { dismissed }), held };
+    work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), ...(shown.length === 0 ? {} : { shown }), ...(dismissed.length === 0 ? {} : { dismissed }), ...(loop === undefined ? {} : { loop }), held };
   }
   // no draft stands in it, so a login that is none is left out and the file stays whole
   const selves = Array.isArray(read?.selves) ? read.selves.filter((s): s is string => typeof s === 'string' && LOGIN.test(s)).slice(-SELVES_MAX) : [];
   if (selves.length > 0) work.selves = selves;
+  if (read?.lost === true) work.lost = true;
   return { work, whole };
 }
 
@@ -156,11 +208,15 @@ export function withoutDismissed(work: PrWork, pull: string, reply: Pick<HeldRep
   return { ...work, pulls: { ...work.pulls, [pull]: next } };
 }
 
-/** Drops the oldest pull requests over the limit, never `keep`, the one just written: those that hold no draft first, then merged and closed ones. */
+/** A lost count would let a request go past the cap, so an entry whose loop is open is never dropped, not even one of a closed pull request, which may be opened again. */
+const looping = ({ loop }: PullWork): boolean => loop !== undefined && loop.closed !== true;
+
+/** Drops the oldest pull requests over the limit, never `keep`, the one just written, nor one with an open loop, which does not count for the limit: those that hold no draft go first, then merged and closed ones. */
 function bounded(pulls: Record<string, PullWork>, keep: string): Record<string, PullWork> {
-  const over = Object.keys(pulls).length - WORK_PULLS_MAX;
+  const counted = Object.entries(pulls).filter(([, pull]) => !looping(pull));
+  const over = counted.length - WORK_PULLS_MAX;
   if (over <= 0) return pulls;
-  const first = Object.entries(pulls)
+  const first = counted
     .filter(([key]) => key !== keep)
     .sort(([, a], [, b]) => Number(a.held.length > 0) - Number(b.held.length > 0) || Number(b.closed === true) - Number(a.closed === true) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     .slice(0, over)
@@ -176,17 +232,17 @@ export function withHeld(work: PrWork, pull: string, ticket: string, reply: Held
   const before = work.pulls[pull];
   const held = [...(before?.held ?? []).filter((h) => !covered(h, reply)), reply].slice(-WORK_HELD_MAX);
   const dismissed = stillDismissed(before?.dismissed ?? [], reply);
-  const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), ...(before?.shown === undefined ? {} : { shown: before.shown }), ...(dismissed.length === 0 ? {} : { dismissed }), held };
+  const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), ...(before?.shown === undefined ? {} : { shown: before.shown }), ...(dismissed.length === 0 ? {} : { dismissed }), ...(before?.loop === undefined ? {} : { loop: before.loop }), held };
   return { ...work, pulls: bounded({ ...work.pulls, [pull]: next }, pull) };
 }
 
-/** The record without the drafts of `pull` that `gone` names; a pull request with no draft and no dismissed item left is not listed any more. */
+/** The record without the drafts of `pull` that `gone` names; a pull request with no draft, no dismissed item and no loop left is not listed any more. */
 export function withoutHeld(work: PrWork, pull: string, gone: (held: HeldReply) => boolean): PrWork {
   const before = work.pulls[pull];
   if (before === undefined) return work;
   const held = before.held.filter((h) => !gone(h));
   const pulls = { ...work.pulls };
-  if (held.length === 0 && before.dismissed === undefined) delete pulls[pull];
+  if (held.length === 0 && before.dismissed === undefined && before.loop === undefined) delete pulls[pull];
   else pulls[pull] = { ...before, held };
   return { ...work, pulls };
 }
@@ -215,6 +271,22 @@ export function withListed(work: PrWork, pull: string, listed: string): PrWork {
 export function withShown(work: PrWork, pull: string, ticket: string, at: string, shown: string[]): PrWork {
   const before = work.pulls[pull] ?? { ticket, at, held: [] };
   return { ...work, pulls: bounded({ ...work.pulls, [pull]: { ...before, shown: shown.slice(-WORK_HELD_MAX) } }, pull) };
+}
+
+/**
+ * The record with `loop` as the loop of `pull`, or with none, as when the only round of a new loop is taken back. An open loop is written for an open pull request only, so it clears the mark of a closed one.
+ */
+export function withLoop(work: PrWork, pull: string, ticket: string, at: string, loop: PrLoop | undefined): PrWork {
+  const next: PullWork = { ...(work.pulls[pull] ?? { held: [] }), ticket, at };
+  delete next.loop;
+  if (loop !== undefined) next.loop = loop;
+  if (looping(next)) delete next.closed;
+  if (loop === undefined && next.held.length === 0 && next.dismissed === undefined && next.shown === undefined) {
+    const pulls = { ...work.pulls };
+    delete pulls[pull];
+    return { ...work, pulls };
+  }
+  return { ...work, pulls: bounded({ ...work.pulls, [pull]: next }, pull) };
 }
 
 /** The record that also knows `login` as an account the owner's replies go out under; anything that is no login changes nothing. */

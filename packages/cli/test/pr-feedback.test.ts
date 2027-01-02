@@ -1,5 +1,5 @@
 // `accord pr feedback` reads everything that stands on a pull request into one quoted file. `gh` is intercepted as in thread-fix.test.ts (a recorded argv array, never a spawn); `git` stays real in temporary sandboxes.
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -281,4 +281,70 @@ it('risk:security a run nobody typed on feedback of others alone says there is n
   expect(file).toContain('- 1 item from people outside the repository\n');
   expect(file).not.toContain('outsider-comment');
   expect(r.out).toContain('items: none\n');
+}, 120_000);
+
+it("risk:regression --round holds the comments of the round's review, its summary as one item with its key, and what the loop declined", async () => {
+  const repo = githubRepo(dirs);
+  const copilot = { login: 'copilot-pull-request-reviewer[bot]', type: 'Bot' as const };
+  const inlineBot = { login: 'Copilot', type: 'Bot' as const };
+  const answers = feedbackAnswers({
+    reviews: [
+      { id: 80, by: copilot, body: 'the summary of the round before' },
+      { id: 90, by: copilot, body: 'one point without a thread' },
+      { id: 91, by: COLLEAGUE, state: 'APPROVED' },
+    ],
+    inline: [
+      { id: 101, by: inlineBot, body: 'divides by zero' },
+      { id: 102, by: inlineBot, body: 'an older point' },
+      { id: 103, by: COLLEAGUE, body: 'a remark of a person' },
+      { id: 104, by: VIEWER, body: 'fixed now', replyTo: 101 },
+    ],
+    comments: [{ id: 900, by: COLLEAGUE, body: 'a note on the conversation' }],
+  });
+  // the two fields the round is told by, which the shared fake does not set
+  const withFields = (list: string, field: string, values: Record<number, unknown>): string =>
+    list
+      .split('\n')
+      .filter((l) => l !== '')
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .map((row) => JSON.stringify({ ...row, [field]: values[row.id as number] ?? null }) + '\n')
+      .join('');
+  answers.reviews = withFields(answers.reviews, 'commit_id', { 80: 'a'.repeat(40), 90: HEAD, 91: HEAD });
+  answers.inline = withFields(answers.inline, 'pull_request_review_id', { 101: 90, 102: 80, 103: 91, 104: 92 });
+  answering(answers);
+  const record = join(repo, '.git', 'accord');
+  mkdirSync(record, { recursive: true });
+  const declined = [{ key: 'discussion_r55:55:0123456789abcdef', path: 'src/a.ts', line: 3, reason: 'the list is never empty here' }];
+  const loop = { bot: 'copilot', rounds: [{ head: 'a'.repeat(40), after: 0, review: 80 }, { head: HEAD, after: 80 }], declined };
+  writeFileSync(join(record, 'pr-work.json'), JSON.stringify({ version: 1, pulls: { 'acme/app#12': { ticket: 'T-1', at: '2027-01-01T00:00:00.000Z', loop, held: [] } } }));
+
+  const r = await run(['pr', 'feedback', '12', '--round', '--out', 'f.md'], repo);
+
+  expect([r.code, r.err]).toEqual([0, '']);
+  expect(r.out).toContain('round: 2 with copilot\n');
+  expect(r.out).toContain('reviews: approved by dana\n');
+  // the thread the owner answered is handled
+  expect(r.out).toContain('items: 1 unhandled, 1 handled\n');
+  const file = readFileSync(outFile(repo), 'utf8');
+  expect(file.match(/^key: [^:]+/gm)).toEqual(['key: pullrequestreview-90', 'key: discussion_r101', 'key: discussion_r55']);
+  expect(file).toMatch(/^key: pullrequestreview-90:90:[0-9a-f]{16}$/m);
+  for (const other of ['the round before', 'an older point', 'a remark of a person', 'on the conversation']) expect(file, other).not.toContain(other);
+  expect(file).toContain(['## Declined before', '', '### declined 1', 'key: discussion_r55:55:0123456789abcdef', 'at: src/a.ts:3', '> the list is never empty here', ''].join('\n'));
+  expect(r.out).not.toContain('divides');
+
+  // a key of the round's file is the key of the whole file, so a reply names the same item either way
+  const key = /^key: (discussion_r101:.*)$/m.exec(file)?.[1];
+  expect((await run(['pr', 'feedback', '12', '--out', 'all.md'], repo)).code).toBe(0);
+  expect(readFileSync(outFile(repo, 'all.md'), 'utf8')).toContain(`key: ${key}\n`);
+  expect(readFileSync(outFile(repo, 'all.md'), 'utf8')).not.toContain('Declined before');
+}, 120_000);
+
+it('risk:regression --round on a pull request with no loop says so, exit 2, and writes no file', async () => {
+  const repo = githubRepo(dirs);
+  answering(feedbackAnswers({}));
+
+  const r = await run(['pr', 'feedback', '12', '--round', '--out', 'f.md'], repo);
+
+  expect([r.code, r.out]).toEqual([2, 'pr feedback: no round of a bot review is recorded for acme/app#12; accord pr request opens one\n']);
+  expect(existsSync(outFile(repo))).toBe(false);
 }, 120_000);

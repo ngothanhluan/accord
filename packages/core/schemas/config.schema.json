@@ -160,6 +160,10 @@
         "resolve": { "$ref": "#/$defs/onOff" },
         "attribution": { "$ref": "#/$defs/onOff" },
         "auto_start": { "type": "string", "enum": ["start", "notice", "off"] },
+        "bot_replies": { "type": "string", "enum": ["ask", "auto"] },
+        "bot_rounds": { "type": "string", "pattern": "^[1-9][0-9]?$" },
+        "bot_effort_first": { "type": "string", "enum": ["lite", "balanced"] },
+        "bot_effort_later": { "type": "string", "enum": ["lite", "balanced"] },
         "post_floor": { "type": "string", "enum": ["must", "should", "nice"] },
         "slice_lines": { "type": "string", "pattern": "^[1-9][0-9]{1,4}$" },
         "judge": { "$ref": "#/$defs/onOff" }

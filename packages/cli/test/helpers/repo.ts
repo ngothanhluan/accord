@@ -111,8 +111,9 @@ export async function run(
   if (!root.startsWith(realpathSync.native(tmpdir())) || root === realpathSync.native(process.cwd())) {
     throw new Error('refusing to run accord outside a temporary sandbox: ' + cwd);
   }
-  const stdout = new PassThrough();
-  const stderr = new PassThrough();
+  // one read() returns no more than a stream's buffer holds, so the buffer is made to hold any output of a command
+  const stdout = new PassThrough({ highWaterMark: 64 * 1024 * 1024 });
+  const stderr = new PassThrough({ highWaterMark: 64 * 1024 * 1024 });
   const code = await runCli(argv, { cwd, stdout, stderr, env, ...(stdin === undefined ? {} : { stdin }) });
   return { code, out: String(stdout.read() ?? ''), err: String(stderr.read() ?? '') };
 }

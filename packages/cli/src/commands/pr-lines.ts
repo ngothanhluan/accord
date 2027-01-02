@@ -138,11 +138,12 @@ const NO_ACCOUNT = 'GitHub names no account here';
 const NO_OWN = `${NO_ACCOUNT} and no ticket is claimed by your git user.email`;
 
 /**
- * The lines for the repository at `root`, read within `limitMs`. No `gh` call is made when the team set `review.auto_start` to off or its origin is not a github.com repository. `failed` is why a read that was made gave nothing, for the one place that says so;
+ * The lines for the repository at `root`, read within `limitMs`, of which `gh` gets what the git reads before it leave. No `gh` call is made when the team set `review.auto_start` to off or its origin is not a github.com repository. `failed` is why a read that was made gave nothing, for the one place that says so;
  * it is left out when `gh` is not installed, which is no trouble to report.
  */
 export function prLines(ctx: PrContext, root: string, limitMs: number): { lines: string[]; failed?: string } {
   try {
+    const until = Date.now() + limitMs;
     const { config, team } = teamConfig(root);
     // off means that accord asks GitHub nothing by itself; a command somebody types reads as before
     if (team === 'off') return { lines: [] };
@@ -156,7 +157,10 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
     const snapshot = (): RepoSnapshot => (loaded ??= loadSnapshot(claimView()));
     const claimed = (): ReturnType<Claimed> => claimedBy(root, () => claimView().claims ?? {}, snapshot);
     const declared = declaredRepos(config);
-    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declared], limitMs, claimed });
+    const left = until - Date.now();
+    // the runner takes a limit of 0 for none, so nothing is asked once the time is gone
+    if (left <= 0) return { lines: [], failed: 'no time was left to ask GitHub' };
+    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declared], limitMs: left, claimed });
     if (got === undefined) return { lines: [] };
     if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
     // set by a cloud session: there it is a line of every read, elsewhere the dashboard alone says it

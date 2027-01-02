@@ -11,13 +11,19 @@ import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 
 const gh = vi.hoisted(() => ({
   answer: (() => '') as (args: string[], timeout?: number) => string | Error,
+  /** How long the fake waits before a git read whose arguments hold this text. */
+  slowGit: {} as Record<string, number>,
 }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
     ...actual,
     execFileSync: (file: string, args: string[], opts: { timeout?: number }) => {
-      if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      if (file !== 'gh') {
+        const wait = Object.entries(gh.slowGit).find(([read]) => args.join(' ').includes(read))?.[1];
+        if (wait !== undefined) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+        return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      }
       const out = gh.answer(args, opts.timeout);
       if (out instanceof Error) throw out;
       return out;
@@ -28,6 +34,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 const dirs: string[] = [];
 afterEach(() => {
   gh.answer = () => '';
+  gh.slowGit = {};
   while (dirs.length > 0) cleanup(dirs.pop() as string);
 });
 
@@ -57,7 +64,9 @@ it('risk:regression a session start names an own pull request with one open thre
   expect(fake.calls[0].args).not.toContain('-F');
   expect(fake.calls[0].args).toContain('mine=repo:acme/app is:pr is:open author:@me');
   expect(fake.calls[0].args).toContain('asked=repo:acme/app is:pr is:open review-requested:@me');
-  expect(fake.calls[0].timeout).toBe(5000);
+  // what is left of the 4.5 s of the whole read once the git reads before it are done
+  expect(fake.calls[0].timeout).toBeLessThanOrEqual(4500);
+  expect(fake.calls[0].timeout).toBeGreaterThan(2000);
 
   // control: the same answer with the thread resolved names nothing
   answering(oneThread(true));
@@ -185,6 +194,26 @@ it('risk:availability a gh that is missing, logged out, slow or answers anything
   answering(oneThread(false));
   expect((await start(repo)).out).not.toBe(control.out);
 }, 240_000);
+
+it('risk:availability the whole read at a session start has one limit: the git reads before gh come off the time of gh', async () => {
+  const repo = githubRepo(dirs);
+  gh.slowGit = { 'rev-parse --show-toplevel': 400, 'remote.origin.url': 400 };
+  const slow = answering(oneThread(false));
+  const r = await start(repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(prLinesOf(r.out)).toHaveLength(1);
+  expect(slow.calls).toHaveLength(1);
+  expect(slow.calls[0].timeout).toBeLessThanOrEqual(4500 - 800);
+  expect(slow.calls[0].timeout).toBeGreaterThan(0);
+
+  // git took all of it: gh is not asked, since a limit of 0 would be no limit, and the start goes on
+  gh.slowGit = { 'remote.origin.url': 4600 };
+  const unasked = answering(oneThread(false));
+  const over = await start(repo);
+  expect([over.code, over.err]).toEqual([0, '']);
+  expect(prLinesOf(over.out)).toEqual([]);
+  expect(unasked.calls).toEqual([]);
+}, 120_000);
 
 it('risk:regression a resume prints the lines after a resume or a clear and never after a compaction or without a source', async () => {
   const repo = githubRepo(dirs);

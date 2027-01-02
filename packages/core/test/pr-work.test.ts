@@ -1,7 +1,7 @@
 // The work record of pull requests (pr/work.ts): what a file may hold, what a new draft replaces and what the bounds drop. The file's text goes out in the owner's name after a yes, so every field is checked.
 import { describe, expect, it } from 'vitest';
-import { answeredBy, emptyWork, formatWork, itemKey, parseWork, withDismissed, withHeld, withListed, withoutHeld, withSelf, WORK_HELD_MAX, WORK_PULLS_MAX } from '../src/index.js';
-import type { HeldReply, PrWork } from '../src/index.js';
+import { answeredBy, emptyWork, formatWork, itemKey, parseWork, withDismissed, withHeld, withListed, withLoop, withoutDismissed, withoutHeld, withSelf, withShown, WORK_HELD_MAX, WORK_PULLS_MAX } from '../src/index.js';
+import type { HeldReply, PrLoop, PrWork } from '../src/index.js';
 
 const draft = (keys: string[], over: Partial<HeldReply> = {}): HeldReply => ({ keys, kind: 'declined', body: 'no', at: '2027-01-01T10:00:00.000Z', ...over });
 const M = '0123456789abcdef';
@@ -39,7 +39,7 @@ it('risk:data-loss no text makes the reader throw, and what it drops is told, so
     expect(parseWork(`{"version":1,"pulls":{${JSON.stringify(key)}:${JSON.stringify(pull)}}}`), key).toEqual({ work: emptyWork(), whole: false });
   }
   // a field it does not know is dropped and costs no draft
-  const extra = parseWork(JSON.stringify({ version: 1, more: 1, pulls: { [PULL]: { ticket: 'T-1', at: good.at, loop: {}, held: [{ ...good, note: 'x' }] } } }));
+  const extra = parseWork(JSON.stringify({ version: 1, more: 1, pulls: { [PULL]: { ticket: 'T-1', at: good.at, more: {}, held: [{ ...good, note: 'x' }] } } }));
   expect(extra).toEqual({ work: { version: 1, pulls: { [PULL]: { ticket: 'T-1', at: good.at, held: [good] } } }, whole: true });
 });
 
@@ -118,4 +118,112 @@ it('risk:data-loss a pull request with no draft left goes before one that still 
   for (let n = 2; n <= WORK_PULLS_MAX; n++) work = withDismissed(withHeld(work, `acme/app#${n}`, 'T-1', draft([A], { at: at(n) }), false), `acme/app#${n}`, () => true, [A]);
   const over = withHeld(work, 'acme/app#101', 'T-1', draft([A], { at: at(101) }), false);
   expect([heldOf(over, 'acme/app#1').length, over.pulls['acme/app#2'], Object.keys(over.pulls).length]).toEqual([1, undefined, WORK_PULLS_MAX]);
+});
+
+const AT = '2027-01-01T11:00:00.000Z';
+const HEAD = 'a'.repeat(40);
+const loop: PrLoop = {
+  bot: 'copilot',
+  rounds: [
+    { head: HEAD, after: 0, level: 'balanced', used: 'balanced', review: 9_000_000_101 },
+    { head: 'b'.repeat(40), after: 9_000_000_101 },
+  ],
+  until: 10,
+  yes: true,
+  declined: [{ key: A, path: 'src/a.ts', line: 3, reason: 'the value is checked\nby the caller' }, { key: C, reason: 'not so' }],
+  closed: true,
+};
+const open: PrLoop = { bot: 'copilot', rounds: [{ head: HEAD, after: 0, level: 'lite' }] };
+const withEntry = (value: unknown): ReturnType<typeof parseWork> => parseWork(JSON.stringify({ version: 1, pulls: { [PULL]: { ticket: 'T-1', at: AT, held: [draft([A])], loop: value } } }));
+
+describe('the loop of a pull request', () => {
+  it('risk:regression a record with a loop, its rounds, its yes and its declined items comes back as it was written', () => {
+    const work = withLoop(one(emptyWork(), [A], 'first'), PULL, 'T-1', AT, loop);
+    expect(parseWork(formatWork(work))).toEqual({ work, whole: true });
+    expect(work.pulls[PULL].loop).toEqual(loop);
+    // a pull request with no draft gets an entry for its loop, and loses it again when the round it was made for is taken back
+    const alone = withLoop(emptyWork(), PULL, 'T-1', AT, open);
+    expect(parseWork(formatWork(alone))).toEqual({ work: { version: 1, pulls: { [PULL]: { ticket: 'T-1', at: AT, loop: open, held: [] } } }, whole: true });
+    expect(withLoop(alone, PULL, 'T-1', AT, undefined).pulls).toEqual({});
+    expect(withLoop(work, PULL, 'T-1', AT, undefined).pulls[PULL]).toEqual({ ticket: 'T-1', at: AT, held: work.pulls[PULL].held });
+    // what the owner was last shown out of the ledger outlives a round that is taken back
+    const shown = withLoop(withShown(emptyWork(), PULL, 'T-1', AT, [M]), PULL, 'T-1', AT, open);
+    expect(withLoop(shown, PULL, 'T-1', AT, undefined).pulls[PULL]).toEqual({ ticket: 'T-1', at: AT, shown: [M], held: [] });
+  });
+
+  it('risk:data-loss a broken loop is dropped, the held replies stay, and the file is not written over', () => {
+    const round = { head: HEAD, after: 0 };
+    const broken: unknown[] = [null, 'x', [], {}, { bot: 'copilot' }, { bot: 'two words', rounds: [] }, { bot: 'copilot', rounds: {} }, { bot: 'copilot', rounds: [round, null] },
+      { bot: 'copilot', rounds: [round, { head: 'HEAD', after: 0 }] }, { bot: 'copilot', rounds: [round, { head: HEAD }] }, { bot: 'copilot', rounds: [{ head: HEAD, after: -1 }] }];
+    for (const value of broken) {
+      const read = withEntry(value);
+      expect([read.whole, read.work.pulls[PULL].loop, heldOf(read.work)], JSON.stringify(value)).toEqual([false, undefined, [`${A} no`]]);
+    }
+  });
+
+  it('risk:consent a field of a loop that does not read is dropped on the side that spends and posts nothing', () => {
+    const read = withEntry({
+      bot: 'copilot',
+      more: 1,
+      until: '99',
+      yes: 'true',
+      closed: 'true',
+      rounds: [{ head: HEAD, after: 0, level: 'turbo', used: 'two words', review: 'x', more: 1 }],
+      declined: [{ key: 'nonsense', reason: 'r' }, { key: A, reason: '' }, { key: A, path: 'a\nb', line: 0, reason: 'x'.repeat(3000) }],
+    });
+    expect(read.whole).toBe(true);
+    // no yes, no round opened ahead, and a round with no review stays open
+    expect(read.work.pulls[PULL].loop).toEqual({ bot: 'copilot', rounds: [{ head: HEAD, after: 0 }], declined: [{ key: A, reason: 'x'.repeat(2000) }] });
+  });
+
+  it('risk:data-loss the loop stays through every change of the drafts, the last one leaving included', () => {
+    let work = withLoop(emptyWork(), PULL, 'T-1', AT, open);
+    const held = (w: PrWork): unknown => w.pulls[PULL]?.loop;
+    work = one(work, [A], 'first');
+    expect(held(work)).toEqual(open);
+    for (const next of [
+      withListed(work, PULL, AT),
+      withShown(work, PULL, 'T-1', AT, [M]),
+      withDismissed(work, PULL, () => true, [A]),
+      withoutDismissed(withDismissed(work, PULL, () => true, [A]), PULL, draft([A])),
+      withoutHeld(work, PULL, () => true),
+      one(work, [B], 'second'),
+    ]) expect(held(next)).toEqual(open);
+    expect(withoutHeld(work, PULL, () => true).pulls[PULL].held).toEqual([]);
+  });
+
+  it(`risk:cost an entry with an open loop is never dropped to keep the record at ${WORK_PULLS_MAX}, and pushes no draft out`, () => {
+    const at = (n: number): string => new Date(Date.UTC(2027, 0, 1, 0, n)).toISOString();
+    // the oldest entry of all, with no draft, and one more that is marked closed, as a pull request that was closed and may be opened again
+    let work = withLoop(emptyWork(), 'acme/app#500', 'T-1', at(0), open);
+    work = withHeld(work, 'acme/app#501', 'T-1', draft([A], { at: at(0) }), true);
+    work = withoutHeld(withLoop(work, 'acme/app#501', 'T-1', at(0), open), 'acme/app#501', () => true);
+    work = withHeld(work, 'acme/app#501', 'T-1', draft([A], { at: at(0) }), true);
+    for (let n = 1; n <= WORK_PULLS_MAX; n++) work = withHeld(work, `acme/app#${n}`, 'T-1', draft([A], { at: at(n) }), false);
+    expect(Object.keys(work.pulls).length).toBe(WORK_PULLS_MAX + 2);
+    for (const over of [
+      withHeld(work, 'acme/app#101', 'T-1', draft([A], { at: at(101) }), false),
+      withShown(work, 'acme/app#101', 'T-1', at(101), [M]),
+      withLoop(work, 'acme/app#101', 'T-1', at(101), { ...open, closed: true }),
+    ]) {
+      expect([over.pulls['acme/app#500']?.loop, over.pulls['acme/app#501']?.loop]).toEqual([open, open]);
+      expect(Object.keys(over.pulls).length).toBe(WORK_PULLS_MAX + 2);
+    }
+    // the fifty that count are the ones without an open loop: one more of them drops one of them, an open loop drops none
+    expect(Object.keys(withLoop(work, 'acme/app#101', 'T-1', at(101), open).pulls).length).toBe(WORK_PULLS_MAX + 3);
+  });
+
+  it('risk:regression a closed loop counts among the entries that may be dropped, before one that holds a draft', () => {
+    const at = (n: number): string => new Date(Date.UTC(2027, 0, 1, 0, n)).toISOString();
+    let work = withLoop(emptyWork(), 'acme/app#500', 'T-1', at(99), { ...open, closed: true });
+    for (let n = 1; n < WORK_PULLS_MAX; n++) work = withHeld(work, `acme/app#${n}`, 'T-1', draft([A], { at: at(n) }), false);
+    const over = withHeld(work, 'acme/app#101', 'T-1', draft([A], { at: at(101) }), false);
+    expect([over.pulls['acme/app#500'], over.pulls['acme/app#1'] !== undefined, Object.keys(over.pulls).length]).toEqual([undefined, true, WORK_PULLS_MAX]);
+  });
+
+  it('risk:cost an open loop clears the closed mark of its entry, since a round is opened on an open pull request only', () => {
+    const marked = withHeld(emptyWork(), PULL, 'T-1', draft([A]), true);
+    expect(withLoop(marked, PULL, 'T-1', AT, open).pulls[PULL].closed).toBeUndefined();
+    expect(withLoop(marked, PULL, 'T-1', AT, { ...open, closed: true }).pulls[PULL].closed).toBe(true);
+  });
 });

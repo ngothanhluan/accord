@@ -2,9 +2,9 @@
 name: accord-resolve-pr
 description: Use when someone asks to handle the feedback on a ticket's pull request. A fresh read-only judge checks every comment before any fix, fixes what holds through the ticket's stages, and replies are posted only after the owner's yes, or as `review.post` allows.
 license: MIT
-argument-hint: "<PR | ticket id>"
+argument-hint: "<PR | ticket id> [--loop <bot>]"
 kind: skill
-loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, shared/judge.md, resolve-pr/fix.md, resolve-pr/reply.md, resolve-pr/start.md]
+loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, shared/judge.md, resolve-pr/fix.md, resolve-pr/loop.md, resolve-pr/reply.md, resolve-pr/start.md]
 ---
 
 # Comments on a ticket's pull request
@@ -21,6 +21,8 @@ this session is not in it, first run `accord worktree open <id> --continue`
 and follow `./worktree.md`, then step 2 of the Continue steps of `/accord` only (`accord anchor`); after a `stop:`
 line, ask the owner to type, in the session opened there, `/accord-resolve-pr <id> `
 followed by the request, in place of the line it prints, and stop here.
+
+With `--loop <bot>`, follow `./loop.md`: it runs these steps in rounds against that bot's reviews.
 
 1. **Read.** First run `accord pr reply <id> --pr <n> --held`, `<n>` the PR
    number (of another repository: step 6 of `./reply.md`): drafts an earlier session left are offered to

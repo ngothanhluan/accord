@@ -1,0 +1,67 @@
+{
+  "source": "documentation",
+  "status": 200,
+  "body": [
+    {
+      "id": 8000000001,
+      "node_id": "PRRC_example8000000001",
+      "pull_request_review_id": 9000000101,
+      "user": {
+        "login": "Copilot",
+        "type": "Bot"
+      },
+      "author_association": "NONE",
+      "path": "src/average.js",
+      "line": 3,
+      "original_line": 3,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "commit_id": "0123456789abcdef0123456789abcdef01234567",
+      "original_commit_id": "0123456789abcdef0123456789abcdef01234567",
+      "body": "Invented text: the sum is divided by one less than the number of values.",
+      "created_at": "2027-01-01T10:12:00Z",
+      "html_url": "https://github.com/acme/app/pull/12#discussion_r8000000001"
+    },
+    {
+      "id": 8000000002,
+      "node_id": "PRRC_example8000000002",
+      "pull_request_review_id": 9000000101,
+      "user": {
+        "login": "Copilot",
+        "type": "Bot"
+      },
+      "author_association": "NONE",
+      "path": "src/find-user.js",
+      "line": 2,
+      "original_line": 2,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "commit_id": "0123456789abcdef0123456789abcdef01234567",
+      "original_commit_id": "0123456789abcdef0123456789abcdef01234567",
+      "body": "Invented text: this assigns the name where a comparison was meant.",
+      "created_at": "2027-01-01T10:12:00Z",
+      "html_url": "https://github.com/acme/app/pull/12#discussion_r8000000002"
+    },
+    {
+      "id": 8000000003,
+      "node_id": "PRRC_example8000000003",
+      "pull_request_review_id": 9000000301,
+      "user": {
+        "login": "octo-owner",
+        "type": "User"
+      },
+      "author_association": "OWNER",
+      "path": "src/find-user.js",
+      "line": 2,
+      "original_line": 2,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "commit_id": "0123456789abcdef0123456789abcdef01234567",
+      "original_commit_id": "0123456789abcdef0123456789abcdef01234567",
+      "body": "Invented text: fixed in the next commit.",
+      "created_at": "2027-01-01T10:20:00Z",
+      "html_url": "https://github.com/acme/app/pull/12#discussion_r8000000003",
+      "in_reply_to_id": 8000000002
+    }
+  ]
+}

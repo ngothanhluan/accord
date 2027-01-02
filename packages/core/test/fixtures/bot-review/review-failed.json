@@ -1,0 +1,22 @@
+{
+  "source": "documentation",
+  "status": 200,
+  "body": [
+    {
+      "id": 9000000201,
+      "node_id": "PRR_example9000000201",
+      "user": {
+        "login": "copilot-pull-request-reviewer[bot]",
+        "type": "Bot"
+      },
+      "author_association": "NONE",
+      "state": "COMMENTED",
+      "body": "Invented text: Copilot was unable to review this pull request, since no quota is left.",
+      "commit_id": "0123456789abcdef0123456789abcdef01234567",
+      "submitted_at": "2027-01-01T10:12:00Z",
+      "html_url": "https://github.com/acme/app/pull/12#pullrequestreview-9000000201",
+      "copilot_code_review_effort": "balanced",
+      "is_copilot_code_review": true
+    }
+  ]
+}

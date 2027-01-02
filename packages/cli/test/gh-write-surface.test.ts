@@ -61,11 +61,12 @@ function apiWrites(text: string): string[] {
 const WRITE_VERBS = 'edit|create|ready|merge|close|reopen|comment|review|delete|lock|unlock|rename|set|fork|enable|disable|rerun|cancel|upload|remove|add';
 const GH_VERB = new RegExp(String.raw`\[\s*'(pr|issue|release|label|repo|secret|variable|workflow|run|gist|ruleset)',\s*'(${WRITE_VERBS})'`, 'g');
 
-it('risk:security the new writes are these three endpoints and one change, and no other', () => {
+it('risk:security the new writes are these four endpoints and one change, and no other', () => {
   expect(GH_WRITES.map((w) => `${w.method} ${w.path.source}`)).toEqual([
     'POST ^repos\\/[A-Za-z0-9][A-Za-z0-9_-]{0,38}\\/[A-Za-z0-9._-]{1,100}\\/pulls\\/[1-9][0-9]{0,8}\\/comments\\/[1-9][0-9]{0,19}\\/replies$',
     'POST ^repos\\/[A-Za-z0-9][A-Za-z0-9_-]{0,38}\\/[A-Za-z0-9._-]{1,100}\\/issues\\/[1-9][0-9]{0,8}\\/comments$',
     'POST ^repos\\/[A-Za-z0-9][A-Za-z0-9_-]{0,38}\\/[A-Za-z0-9._-]{1,100}\\/pulls\\/[1-9][0-9]{0,8}\\/reviews$',
+    'POST ^repos\\/[A-Za-z0-9][A-Za-z0-9_-]{0,38}\\/[A-Za-z0-9._-]{1,100}\\/pulls\\/[1-9][0-9]{0,8}\\/copilot-code-review$',
     'mutation ^resolveReviewThread$',
   ]);
 });

@@ -4,8 +4,11 @@ import { visible } from '../commits/rule.js';
 import { fnv1a64 } from '../gate/hash.js';
 import { shownLogin, whoOf } from './author.js';
 import type { Author, Who } from './author.js';
+import { countsForRound } from './bot.js';
+import type { BotRound } from './bot.js';
 import { apartFromHeld, decidingComment, unhandledItems } from './inbox.js';
 import type { PrItem } from './inbox.js';
+import type { DeclinedItem } from './loop.js';
 
 /** One comment or review as the host read it; `author` is null for a deleted account. */
 export interface RawNote {
@@ -15,15 +18,18 @@ export interface RawNote {
   body: string;
 }
 
-/** An inline comment: `replyTo` is the id of the comment that opened its thread, absent for that comment itself. */
+/** An inline comment: `replyTo` is the id of the comment that opened its thread, absent for that comment itself, and `review` the id of the review it was sent with. */
 export interface RawInline extends RawNote {
   replyTo?: number;
+  review?: number;
   path: string;
   line?: number;
 }
 
 export interface RawReview extends RawNote {
   state: string;
+  /** The commit the review is of. */
+  commit?: string;
 }
 
 /** The state of one review thread; `first` is the id of its first comment, which is how it is joined with the inline comments. */
@@ -56,7 +62,7 @@ export interface FeedbackNote {
   body: string;
 }
 
-/** A review thread with every comment of it, oldest first. `id` is GraphQL's, absent when the thread's state was not among the states read. */
+/** A review thread with every comment of it, oldest first. `id` is GraphQL's, absent when the thread's state was not among the states read, and `review` the id of the review that opened it. */
 export interface FeedbackThread {
   item: PrItem;
   id?: string;
@@ -65,6 +71,7 @@ export interface FeedbackThread {
   viewerCanResolve: boolean;
   path: string;
   line?: number;
+  review?: number;
   notes: FeedbackNote[];
 }
 
@@ -72,6 +79,7 @@ export interface FeedbackThread {
 export interface FeedbackReview {
   item: PrItem;
   state: string;
+  commit?: string;
   note: FeedbackNote;
 }
 
@@ -128,7 +136,9 @@ function threadsOf(raw: RawFeedback, viewer: string, also: readonly string[]): F
     const isOutdated = state?.outdated ?? false;
     const item: PrItem = { kind: 'thread', ref: `discussion_r${opener.id}`, last: notes[notes.length - 1].id, who: by.who, login: by.login, at: by.at, ...(state === undefined ? { resolved: 'unknown' as const } : { resolved: isResolved, outdated: isOutdated }) };
     const { path, line } = sorted[0];
-    return { item, ...(state === undefined ? {} : { id: state.id }), isResolved, isOutdated, viewerCanResolve: state?.canResolve ?? false, path, ...(line === undefined ? {} : { line }), notes };
+    // a reply is sent with a review of its own, so only the comment that opened the thread says which review the thread is of
+    const review = sorted.find((c) => c.replyTo === undefined)?.review;
+    return { item, ...(state === undefined ? {} : { id: state.id }), isResolved, isOutdated, viewerCanResolve: state?.canResolve ?? false, path, ...(line === undefined ? {} : { line }), ...(review === undefined ? {} : { review }), notes };
   });
   // oldest first, whatever order the list came in
   return threads.sort((a, b) => byTime(a.notes[0], b.notes[0]));
@@ -137,7 +147,7 @@ function threadsOf(raw: RawFeedback, viewer: string, also: readonly string[]): F
 function reviewOf(raw: RawReview, viewer: string, also: readonly string[]): FeedbackReview {
   const note = noteOf(raw, viewer, also);
   const item: PrItem = { kind: 'review', ref: `pullrequestreview-${note.id}`, last: note.id, who: note.who, login: note.login, at: note.at, state: raw.state, hasText: note.body.trim() !== '' };
-  return { item, state: raw.state, note };
+  return { item, state: raw.state, ...(raw.commit === undefined ? {} : { commit: raw.commit }), note };
 }
 
 function commentOf(raw: RawNote, viewer: string, also: readonly string[]): FeedbackComment {
@@ -239,8 +249,8 @@ export function itemMark(notes: readonly Pick<FeedbackNote, 'id' | 'body'>[]): s
   return fnv1a64(JSON.stringify(notes.map((n) => [n.id, n.body]))).slice('fnv1a64:'.length);
 }
 
-/** Whether the text of an account goes into the file. A run that somebody typed takes every account; one that nobody typed asks for each. */
-export type Allows = (who: Who) => boolean;
+/** Whether the text of an account goes into the file. A run that somebody typed takes every account; one that nobody typed asks for each, by its class and, where a loop names one bot, by its login. */
+export type Allows = (who: Who, login: string) => boolean;
 
 const counted = (n: number, one: string, many: string): string[] => (n === 0 ? [] : [`${n} ${n === 1 ? one : many}`]);
 
@@ -250,9 +260,9 @@ const counted = (n: number, one: string, many: string): string[] => (n === 0 ? [
  */
 export function leftOutOf(feedback: PrFeedback, allows: Allows): { items: string[]; comments: string[] } {
   const entries = entriesOf(feedback);
-  const out = entries.filter((e) => !allows(e.item.who));
+  const out = entries.filter((e) => !allows(e.item.who, e.item.login));
   const bots = out.filter((e) => e.item.who === 'bot').length;
-  const comments = entries.filter((e) => allows(e.item.who)).reduce((n, e) => n + e.notes.filter((note) => !allows(note.who)).length, 0);
+  const comments = entries.filter((e) => allows(e.item.who, e.item.login)).reduce((n, e) => n + e.notes.filter((note) => !allows(note.who, note.login)).length, 0);
   return {
     items: [
       ...counted(out.length - bots, 'item from people outside the repository', 'items from people outside the repository'),
@@ -271,16 +281,37 @@ function notForThisRun(feedback: PrFeedback, allows: Allows): string[] {
 /** The items that still wait: the unhandled ones but those whose draft the owner rejected, at the comment that draft was judged on. */
 export const awaiting = (items: readonly PrItem[], dismissed: readonly string[] = []): PrItem[] => apartFromHeld(unhandledItems(items), [], dismissed).open;
 
+/** The part of a read that one round of a bot review loop is about: the threads the round's reviews opened, each whole so that its key is that of the whole file, and the reviews themselves. */
+export function roundFeedback(feedback: PrFeedback, round: BotRound, bot: string): PrFeedback {
+  const counts = ({ note, commit }: FeedbackReview): boolean => countsForRound({ id: note.id, commit, login: note.login, bot: note.who === 'copilot' || note.who === 'bot' }, round, bot);
+  const reviews = feedback.reviews.filter(counts);
+  const ids = new Set(reviews.map((r) => r.note.id));
+  return { ...feedback, threads: feedback.threads.filter((t) => t.review !== undefined && ids.has(t.review)), reviews, comments: [] };
+}
+
+/** What the loop declined so far, with the reason of each, so that a judge can tell an item raised again from a new one. */
+function declinedBefore(declined: readonly DeclinedItem[]): string[] {
+  const blocks = declined.flatMap(({ key, path, line, reason }, k) => [
+    '',
+    `### declined ${k + 1}`,
+    `key: ${key}`,
+    ...(path === undefined ? [] : [`at: ${visible(path)}${line === undefined ? '' : `:${line}`}`]),
+    ...quoted(reason),
+  ]);
+  return ['', '## Declined before', ...(blocks.length === 0 ? ['', 'Nothing was declined in this loop before.'] : blocks)];
+}
+
 /**
  * The file: a title, the line that says its text is data, then one block for each item. `key:` names an item together with its newest comment and the mark of its texts, so an answer to a thread that moved on, or to an
  * item edited since, can be told from one to the item as it was read. The links are built from the checked repository, number and ref. With `allows`, an item it refuses is left out and so is a refused comment inside a
- * kept one; the mark still covers every comment, so a key is the same in both files. An item of `dismissed`, whose draft the owner rejected, stands as handled, so that no later run drafts it again.
+ * kept one; the mark still covers every comment, so a key is the same in both files. An item of `dismissed`, whose draft the owner rejected, stands as handled, so that no later run drafts it again. With `declined`,
+ * the file is one round's and ends with what the loop declined.
  */
-export function feedbackFile(feedback: PrFeedback, allows?: Allows, dismissed: readonly string[] = []): string {
+export function feedbackFile(feedback: PrFeedback, allows?: Allows, dismissed: readonly string[] = [], declined?: readonly DeclinedItem[]): string {
   const waiting = new Set(awaiting(feedbackItems(feedback), dismissed));
   const out = [`# Feedback on ${feedback.repo}#${feedback.number} at ${feedback.head}`, '', DATA];
   const all = entriesOf(feedback);
-  const entries = allows === undefined ? all : all.filter((e) => allows(e.item.who));
+  const entries = allows === undefined ? all : all.filter((e) => allows(e.item.who, e.item.login));
   if (entries.length === 0) out.push('', all.length === 0 ? 'No feedback: no review with text, no thread and no comment.' : 'No item for this run.');
   entries.forEach(({ item, state, notes, at }, k) => {
     out.push('', `## item ${k + 1}: ${item.ref} (${item.kind}, ${state}, ${item.who}, ${waiting.has(item) ? 'unhandled' : 'handled'})`);
@@ -288,10 +319,11 @@ export function feedbackFile(feedback: PrFeedback, allows?: Allows, dismissed: r
     if (at !== undefined) out.push(`at: ${at}`);
     for (const note of notes) {
       // the line is not quoted, so no body can write it
-      if (allows !== undefined && !allows(note.who)) out.push('', '(a comment of an account that may not drive this run is left out)');
+      if (allows !== undefined && !allows(note.who, note.login)) out.push('', '(a comment of an account that may not drive this run is left out)');
       else out.push('', `${note.login === '' ? '(deleted account)' : note.login}, ${visible(note.at)}:`, ...quoted(note.body));
     }
   });
   if (allows !== undefined) out.push(...notForThisRun(feedback, allows));
+  if (declined !== undefined) out.push(...declinedBefore(declined));
   return out.join('\n') + '\n';
 }

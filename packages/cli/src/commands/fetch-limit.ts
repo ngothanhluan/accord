@@ -8,9 +8,10 @@ export function dashboardFetchLimitMs(): number {
   return 10_000;
 }
 
-// A session start waits for the one read of the pull requests that wait for the person, so the limit is short: a read that takes longer says nothing and the session starts. It usually takes about a second.
+// A session start waits for the one read of the pull requests that wait for the person, so the limit is short and covers the whole read, the git reads before the call of gh included: a read that takes longer says nothing
+// and the session starts. It stays under 5 s, since stopping gh and starting each process come on top. The read usually takes about a second.
 export function prReadLimitMs(): number {
-  return 5_000;
+  return 4_500;
 }
 
 // The dashboard is asked for, and shows the same read, so it may wait longer for it.

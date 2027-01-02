@@ -1574,7 +1574,7 @@ it('risk:regression accord-resolve-pr is the comments procedure as its own comma
   }
   for (const dir of dirs) {
     expect(raw(dir, 'SKILL.md'), dir).toMatch(/^name: "?accord-resolve-pr"?$/m);
-    expect(raw(dir, 'SKILL.md'), dir).toMatch(/^argument-hint: "?<PR \| ticket id>"?$/m);
+    expect(raw(dir, 'SKILL.md'), dir).toMatch(/^argument-hint: "?<PR \| ticket id> \[--loop <bot>\]"?$/m);
   }
   const get = (p: string) => flat(all.find((f) => f.path === p)?.text ?? '');
   // the accord skill names no comments file and the accord folder renders none

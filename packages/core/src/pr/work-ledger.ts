@@ -1,12 +1,15 @@
 // The replies a session holds where its machine is thrown away, in the ticket's ledger under `## Held replies`: one line for a draft, `- held #<n> <key>... <kind> <time> [<commit>] [closed]`, and its text as `> `
 // lines; one line for each account a reply was posted under, `- posted #<n> as <login>`; and one for the items whose draft the owner rejected, `- discarded #<n> <key>...`. A draft or a rejection of a pull request of
 // another repository names it before the number, `<owner>/<repo>#<n>`. Every line of a draft's text starts with `>`, so no reader of the ledger takes one for a heading, a ruling, a fence or a record of its own.
+// The loop of a bot's reviews stands here too, since a lost count would let a paid request pass the cap: one line `- loop #<n> <the loop as JSON>` for each pull request.
 // Whoever can push the branch can write here, so every field is checked on the way in. Pure: the host reads and writes the file.
 import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan } from '../load/sections.js';
 import { FULL_SHA } from '../model/sha.js';
 import type { ReplyKind } from './levels.js';
-import { answeredBy, draftMark, heldReply, isLogin, itemKey, WORK_HELD_MAX } from './work.js';
+import { countedLoop } from './loop.js';
+import type { PrLoop } from './loop.js';
+import { answeredBy, draftMark, heldReply, isLogin, itemKey, prLoop, WORK_HELD_MAX } from './work.js';
 import type { HeldReply } from './work.js';
 
 const HEADING = '## Held replies';
@@ -18,6 +21,9 @@ const PULL = String.raw`([A-Za-z0-9][A-Za-z0-9_-]{0,38}/[A-Za-z0-9._-]{1,100})?#
 const HELD = new RegExp(`^- held ${PULL} (.+)$`);
 const DISCARDED = new RegExp(`^- discarded ${PULL} (.+)$`);
 const POSTED = /^- posted #([1-9][0-9]{0,8}) as (\S+)$/;
+const LOOP = new RegExp(`^- loop ${PULL} (.+)$`);
+/** What of a loop's JSON could read as Markdown, or end its line for a reader; it stands only inside a string there, where the escape says the same. */
+const MARKDOWN = /[<>`\u2028\u2029]/g;
 const TIME = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$/;
 
 /** A draft of the ledger: the pull request it answers, and whether that was merged or closed when it was held. */
@@ -35,8 +41,19 @@ export interface Dismissed {
   key: string;
 }
 
+/** The loop of a pull request's bot reviews. */
+export interface LedgerLoop {
+  pr: number;
+  repo?: string;
+  loop: PrLoop;
+}
+
 export interface HeldLedger {
   drafts: LedgerDraft[];
+  /** One for each pull request, left out when there is none. */
+  loops?: LedgerLoop[];
+  /** A loop line cannot be read, so a count of rounds may be lost. */
+  brokenLoop?: true;
   /** The items whose draft the owner rejected, left out when there is none. */
   dismissed?: Dismissed[];
   /** The accounts replies were posted under. */
@@ -80,16 +97,36 @@ interface Rejection {
   line: number;
 }
 
+/** A `- loop ` line that reads, with its file line. */
+interface LoopLine extends LedgerLoop {
+  line: number;
+}
+
+function loopLine(entry: string, line: number): LoopLine | undefined {
+  const m = LOOP.exec(entry);
+  if (m === null) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(m[3]);
+  } catch {
+    return undefined;
+  }
+  const loop = prLoop(value);
+  return loop === undefined ? undefined : { pr: Number(m[2]), ...(m[1] === undefined ? {} : { repo: m[1] }), loop, line };
+}
+
 /** Whether two entries are of one pull request: the number and, for another repository, its name in any case. */
 const onePull = (a: { pr: number; repo?: string }, b: { pr: number; repo?: string }): boolean => a.pr === b.pr && a.repo?.toLowerCase() === b.repo?.toLowerCase();
 const named = ({ pr, repo = '' }: { pr: number; repo?: string }): string => `${repo}#${pr}`;
 
 /** The entries of every `## Held replies` section, so that two left by a merge both count. A line that starts no entry and quotes none is some other writer's and is passed over. */
-function read(text: string): { drafts: Entry[]; logins: { login: string; pr: number }[]; rejected: Rejection[]; unread: number } {
+function read(text: string): { drafts: Entry[]; logins: { login: string; pr: number }[]; rejected: Rejection[]; loops: LoopLine[]; brokenLoop: boolean; unread: number } {
   const { sections, fences } = scan(normaliseText(text), 0);
   const drafts: Entry[] = [];
   const logins: { login: string; pr: number }[] = [];
   const rejected: Rejection[] = [];
+  const loops: LoopLine[] = [];
+  let brokenLoop = false;
   let unread = 0;
   let open: Open | undefined;
   /** Quoted lines under no entry count once. */
@@ -122,7 +159,14 @@ function read(text: string): { drafts: Entry[]; logins: { login: string; pr: num
       if (entry.startsWith('- held ')) open = { head: entry, from: line, to: line, body: [] };
       else if (posted !== null && isLogin(posted[2])) logins.push({ pr: Number(posted[1]), login: posted[2] });
       else if (entry.startsWith('- posted ')) unread++;
-      else if (entry.startsWith('- discarded ')) {
+      else if (entry.startsWith('- loop ')) {
+        const found = loopLine(entry, line);
+        if (found !== undefined) loops.push(found);
+        else {
+          brokenLoop = true;
+          unread++;
+        }
+      } else if (entry.startsWith('- discarded ')) {
         const m = DISCARDED.exec(entry);
         const keys = m === null ? [] : m[3].split(' ').filter((k) => itemKey(k) !== undefined);
         if (m === null || keys.length === 0) unread++;
@@ -132,13 +176,26 @@ function read(text: string): { drafts: Entry[]; logins: { login: string; pr: num
     flush();
     stray = false;
   }
-  return { drafts, logins, rejected, unread };
+  return { drafts, logins, rejected, loops, brokenLoop, unread };
+}
+
+/** One loop for each pull request: where a merge left two lines, the one that counts the most. */
+function oneEach(lines: readonly LoopLine[]): LedgerLoop[] {
+  const out: LedgerLoop[] = [];
+  for (const { pr, repo, loop } of lines) {
+    const entry: LedgerLoop = { pr, ...(repo === undefined ? {} : { repo }), loop };
+    const at = out.findIndex((other) => onePull(other, entry));
+    if (at < 0) out.push(entry);
+    else out[at] = { ...out[at], loop: countedLoop(out[at].loop, entry.loop)! };
+  }
+  return out;
 }
 
 export function heldFromLedger(ledgerText: string): HeldLedger {
-  const { drafts, logins, rejected, unread } = read(ledgerText);
+  const { drafts, logins, rejected, loops, brokenLoop, unread } = read(ledgerText);
   const dismissed = rejected.flatMap((r) => r.keys.map((key) => ({ pr: r.pr, ...(r.repo === undefined ? {} : { repo: r.repo }), key })));
-  return { drafts: drafts.map((e) => e.draft), logins: [...new Set(logins.map((l) => l.login))], ...(dismissed.length === 0 ? {} : { dismissed }), unread };
+  const counted = oneEach(loops);
+  return { drafts: drafts.map((e) => e.draft), logins: [...new Set(logins.map((l) => l.login))], ...(dismissed.length === 0 ? {} : { dismissed }), ...(counted.length === 0 ? {} : { loops: counted }), ...(brokenLoop ? { brokenLoop: true as const } : {}), unread };
 }
 
 const entryLines = (d: LedgerDraft): string[] => [
@@ -177,13 +234,15 @@ export interface HeldChange {
   login?: { pr: number; login: string };
   /** Items whose draft the owner rejected. */
   dismiss?: { pr: number; repo?: string; keys: readonly string[] };
+  /** The loop of a pull request as it stands now, in place of its line; without `loop` the line goes. */
+  loop?: { pr: number; repo?: string; loop: PrLoop | undefined };
 }
 
 /**
- * The ledger with the change made, LF, or undefined when nothing is to be written: the draft is held already, no draft is to go, and the account and the rejected items are noted. A draft that is added lifts the
- * rejection of each item it answers. Every other line stays as it is.
+ * The ledger with the change made, LF, or undefined when nothing is to be written: the draft is held already, no draft is to go, the account and the rejected items are noted and the loop stands as it is. A draft
+ * that is added lifts the rejection of each item it answers. Every other line stays as it is.
  */
-export function heldSection(text: string | undefined, { add, gone, login, dismiss }: HeldChange): string | undefined {
+export function heldSection(text: string | undefined, { add, gone, login, dismiss, loop }: HeldChange): string | undefined {
   const base = normaliseText(text ?? SKELETON);
   const held = read(base);
   const fresh = add !== undefined && !held.drafts.some(({ draft: d }) => onePull(d, add) && draftMark(d) === draftMark(add)) ? add : undefined;
@@ -193,11 +252,15 @@ export function heldSection(text: string | undefined, { add, gone, login, dismis
   const rejects = dismiss?.keys.filter((k) => itemKey(k) !== undefined && !known.has(k)) ?? [];
   const drafted = new Set(add?.keys.map((k) => itemKey(k)?.ref));
   const lifted = held.rejected.filter((r) => add !== undefined && onePull(r, add) && r.keys.some((k) => drafted.has(itemKey(k)?.ref)));
-  if (out.length === 0 && fresh === undefined && noted === undefined && rejects.length === 0 && lifted.length === 0) return undefined;
+  const old = loop === undefined ? [] : held.loops.filter((l) => onePull(l, loop));
+  const line = loop?.loop === undefined ? undefined : `- loop ${named(loop)} ${JSON.stringify(loop.loop).replace(MARKDOWN, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))}`;
+  const moved = loop !== undefined && !(old.length === 0 && line === undefined) && !(old.length === 1 && base.split('\n')[old[0].line - 1] === line);
+  if (out.length === 0 && fresh === undefined && noted === undefined && rejects.length === 0 && lifted.length === 0 && !moved) return undefined;
 
   let lines = base.replace(/\n$/, '').split('\n');
   const changes: { from: number; to: number; with: string[] }[] = [
     ...out.map(({ from, to }) => ({ from, to, with: [] })),
+    ...(moved ? old.map((l) => ({ from: l.line, to: l.line, with: [] })) : []),
     ...lifted.map((r) => {
       const left = r.keys.filter((k) => !drafted.has(itemKey(k)?.ref));
       return { from: r.line, to: r.line, with: left.length === 0 ? [] : [`- discarded ${named(r)} ${left.join(' ')}`] };
@@ -208,5 +271,6 @@ export function heldSection(text: string | undefined, { add, gone, login, dismis
   if (fresh !== undefined) lines = appended(lines, entryLines(fresh));
   if (rejects.length > 0) lines = appended(lines, [`- discarded ${named(dismiss!)} ${rejects.join(' ')}`]);
   if (noted !== undefined) lines = appended(lines, [`- posted #${noted.pr} as ${noted.login}`]);
+  if (moved && line !== undefined) lines = appended(lines, [line]);
   return pruned(lines).join('\n') + '\n';
 }

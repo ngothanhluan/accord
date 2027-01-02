@@ -21,13 +21,18 @@ import { conventionsWrite } from './commands/conventions.js';
 import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-write.js';
 import { pr, prReady, prUpdate } from './commands/pr.js';
 import { prLink } from './commands/pr-link.js';
+import { prLoop } from './commands/pr-loop.js';
+import type { LoopOptions } from './commands/pr-loop.js';
 import { prFeedback } from './commands/pr-feedback.js';
 import { prReply } from './commands/pr-reply.js';
+import { prRequest } from './commands/pr-request.js';
+import type { RequestOptions } from './commands/pr-request.js';
 import type { ReplyOptions } from './commands/pr-reply.js';
 import { prReview } from './commands/pr-review.js';
 import type { ReviewOptions } from './commands/pr-review.js';
 import { prThreadFix } from './commands/pr-thread.js';
 import { prWait } from './commands/pr-wait.js';
+import { prWaitBot } from './commands/pr-wait-bot.js';
 import { sliceOpen } from './commands/slice-tree.js';
 import { taskClean, taskMerge, taskOpen } from './commands/task-tree.js';
 import { waves } from './commands/waves.js';
@@ -551,7 +556,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   // Phase 8.1 D-01, D-03: the title and the body file of a ticket's pull request, from the team's template and what the ticket knows; `gh pr create` itself stays in the skills.
   // Phase 15 D-22: `pr` is a group so `pr wait <id>` can sit beside the body builder; `accord pr <id>` still means `accord pr build <id>`.
-  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says, auto-start turns the automatic start off or on for you in this clone");
+  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says, request opens one round of a bot's review loop, loop says whether that loop is over and what it did, auto-start turns the automatic start off or on for you in this clone");
   prGroup
     .command('build <id>', { isDefault: true })
     .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, create: gh pr create ..., template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title:, body-file: and create: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs the create: line")
@@ -576,9 +581,16 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     });
   prGroup
     .command('wait <id>')
-    .description("follow a ticket's pull request with gh, asking every 45 seconds and running no model, and end on the first of: merged, closed, new feedback from a collaborator, a failed check, or the limit (pr.wait_minutes); the last line printed is pr-wait: <merged|closed|feedback|ci-failed|limit> ...; reads only, writes nothing; exit 2 when gh is missing or not logged in or no pull request has the ticket's branch")
-    .action((id: string) => {
-      setCode(prWait(preflight(opts), id));
+    .description("follow a ticket's pull request with gh, asking every 45 seconds and running no model, and end on the first of: merged, closed, new feedback from a collaborator, a failed check, or the limit (pr.wait_minutes); the last line printed is pr-wait: <merged|closed|feedback|ci-failed|limit> ...; reads only, writes nothing; exit 2 when gh is missing or not logged in or no pull request has the ticket's branch; with --bot it waits instead for that bot's review of the head of the open round of accord pr request, reads with REST only and finishes the round in accord's record: the last line is pr-wait: <bot-review|bot-clean|bot-failed|merged|closed|limit> ..., a failed check does not end it, no word of the review is printed, and exit 2 also when no round is open")
+    .option('--bot <name>', 'wait for the review of this bot, copilot or the account name of another one')
+    .option('--pr <n>', "with --bot: the slice's pull request; without it the lowest open one with an open round")
+    .action((id: string, o: { bot?: string; pr?: string }) => {
+      if (o.bot === undefined) {
+        if (o.pr !== undefined) throw new UsageError('--pr goes with --bot: without it the wait follows every pull request of the ticket');
+        setCode(prWait(preflight(opts), id));
+        return;
+      }
+      setCode(prWaitBot(preflight(opts), id, { bot: o.bot, ...(o.pr === undefined ? {} : { pr: o.pr }) }));
     });
   prGroup
     .command('thread-fix <id>')
@@ -595,7 +607,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description("read every review, inline review thread and conversation comment of a pull request (a number of this repository, or its https://github.com/<owner>/<repo>/pull/<n> link) with gh into one quoted file that names who wrote each, its state and its link; prints pull request:, reviews:, items:, threads: and file: lines and no text of any comment; needs no ticket and writes nothing to GitHub; exit 2 with pr feedback: not read (<why>) and no file when any page cannot be read")
     .requiredOption('--out <file>', 'the name of the file, written to the report folder (.accord-reports/_diff/, git-ignored): a bare name, never a path')
     .option('--unasked', 'for a run nobody typed: the file holds the items of the owner, members, collaborators and Copilot, and those of anybody else stand as counts without their text')
-    .action((pr: string, o: { out: string; unasked?: boolean }) => {
+    .option('--round', "the file holds one round of the bot review loop alone: the threads the bot's review opened, its summary text as one item, and under ## Declined before each item the loop declined with its reason")
+    .action((pr: string, o: { out: string; unasked?: boolean; round?: boolean }) => {
       setCode(prFeedback(preflight(opts), pr, o));
     });
 
@@ -610,7 +623,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   prGroup
     .command('reply <id>')
-    .description("answer feedback on a ticket's pull request: it reads the item again with gh, then posts the reply or keeps it for the owner's yes, as review.post of the default branch says; one thread a call, answered in the thread, or items without a thread, answered in one comment; prints posted: <link>, held: <key> (<why>), already posted: <link>, refused: <why> (exit 1, nothing sent) or unavailable: <why> (exit 2, the text stays held); with --held it lists the held replies, with --held --owner-yes sends them in the order they were made, and with --discard takes out the ones the owner rejects and prints discarded: <kind> <link>; nothing is written to any repository but origin's and those declared under repos: on the default branch")
+    .description("answer feedback on a ticket's pull request: it reads the item again with gh, then posts the reply or keeps it for the owner's yes, as review.post of the default branch says; one thread a call, answered in the thread, or items without a thread, answered in one comment; prints posted: <link>, held: <key> (<why>), already posted: <link>, refused: <why> (exit 1, nothing sent) or unavailable: <why> (exit 2, the text stays held); with --held it lists the held replies, with --held --owner-yes sends them in the order they were made, with --discard takes out the ones the owner rejects and prints discarded: <kind> <link>, and with --holds-no-point records a summary of a loop's bot that gets no reply; nothing is written to any repository but origin's and those declared under repos: on the default branch")
     .requiredOption('--pr <n>', 'the pull request the feedback is on: its number, or the link of a pull request of a repository declared under repos:')
     .option('--item <key...>', 'the key: line of each item answered, as accord pr feedback writes it')
     .option('--kind <kind>', 'fixed, declined, question or answer; only a fixed reply can go out without a yes')
@@ -619,8 +632,31 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--held', 'the held replies of the pull request instead of a new one')
     .option('--owner-yes', 'the owner saw this text and said yes')
     .option('--discard <item...>', 'takes out the held replies that answer these links, keys or refs, as the owner rejected them; no line names those items until the other side writes again')
+    .option('--holds-no-point <key>', "record that the summary of a review by the bot of the open loop, named by its key: line, holds no point: no reply goes out for it, accord pr loop reads past it and lists its link; never a thread and never a person's item")
     .action((id: string, o: ReplyOptions) => {
       setCode(prReply(preflight(opts), id, o, opts.cwd));
+    });
+
+  prGroup
+    .command('request <id>')
+    .description("open one round of a bot review loop on your own open pull request of a ticket: for copilot it sends one request for a review, which is paid, at the level of review.bot_effort_first in round 1 and review.bot_effort_later after it; for another bot the push is the request and nothing is sent; it prints round <k> of <m>: ..., already requested: ..., refused: <why> (exit 1, no round opened), ask the owner: <why> (exit 1) or unavailable: <why> (exit 2); a level GitHub refuses is asked once more, without one or at the cheapest level listed, and said; it writes nothing else to GitHub")
+    .requiredOption('--pr <n>', 'the pull request the loop is on')
+    .requiredOption('--bot <name>', 'the review bot: copilot, or the account name of another one')
+    .option('--effort <level>', "Copilot's level for this request alone, lite, balanced or max, in place of the key's; type max only when the owner asks for it")
+    .option('--go-on', 'the owner said yes to going on past the rounds review.bot_rounds allows')
+    .option('--head <sha>', 'the commit the review is meant for: refused when it is not the head of the pull request')
+    .action((id: string, o: RequestOptions) => {
+      setCode(prRequest(preflight(opts), id, o));
+    });
+
+  prGroup
+    .command('loop <id>')
+    .description("say where the loop of a bot's reviews on a pull request of a ticket stands: loop: #<n> <not started|waiting|clean|declined|goes on|cap|failed|closed> with the next command, then each round with its head, the level asked and the level the review names, what was fixed with its commit, declined with the reason, left open, and the comments of people that wait; reads with gh and writes nothing to GitHub, and no word of the bot is printed; exit 2 with unavailable: <why> when a read fails")
+    .requiredOption('--pr <n>', 'the pull request the loop is on')
+    .option('--out <file>', "also write the text of the loop's threads and summaries into the git-ignored report folder: a bare name, never a path")
+    .option('--close', 'end the loop: the next request starts at round 1 and asks for its own yes; exit 1 with not closed: <why> when the ledger that holds the loop cannot be written')
+    .action((id: string, o: LoopOptions) => {
+      setCode(prLoop(preflight(opts), id, o));
     });
 
   prGroup

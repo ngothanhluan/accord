@@ -1,15 +1,21 @@
 // The file of the work record, `accord/pr-work.json` in the repository's common git directory, beside the holds file: every worktree of the clone shares it and git never tracks it, so holding a reply costs no commit,
 // push or CI run. A write happens under the holds lock and replaces the file whole. A file that cannot be read is moved aside, never written over, since it may hold a reply nobody has seen. Sending has a lock of its
 // own for each pull request, so that one reply is never sent by two runs, and no other command waits while GitHub is asked.
-// A cloud session's machine is thrown away, and its record with it: there the drafts stand in the ticket's ledger, which is read here from this checkout and from origin's branch as last fetched.
+// A cloud session's machine is thrown away, and its record with it: there the drafts and the loop of a bot's reviews stand in the ticket's ledger, which is read here from this checkout and from origin's branch as
+// last fetched.
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answeredBy, draftMark, emptyWork, formatWork, heldFromLedger, parseWork, SAFE_BRANCH, SAFE_ID } from '@accord-dev/accord-core';
-import type { HeldLedger, HeldReply, LedgerDraft, PrWork } from '@accord-dev/accord-core';
+import { answeredBy, countedLoop, draftMark, emptyWork, formatWork, heldFromLedger, heldSection, parseWork, renderSubject, SAFE_BRANCH, SAFE_ID, sameRounds } from '@accord-dev/accord-core';
+import type { HeldLedger, HeldReply, LedgerDraft, PrLoop, PrWork, RepoSnapshot } from '@accord-dev/accord-core';
+import { doneOnDefaultBranch } from './done-on-default.js';
 import { catBatch, currentBranch, UsageError } from './fs.js';
 import { runGitSync } from './git-spawn.js';
+import { ghFirstLine } from './gh.js';
 import { gitDirsOf } from './gitdir.js';
+import { ignoredBy } from './ignored.js';
+import { writeLedger } from './ledger-commit.js';
 import { takeLock, withHoldsLock } from './lock.js';
+import { shown } from './script-trust.js';
 
 const FILE = 'pr-work.json';
 /** Larger than anything the bounds of the record allow for a person's pull requests; a file over it is not read into memory. */
@@ -88,37 +94,101 @@ export const ofPull = (pr: number, repo: string | undefined) => (entry: { pr: nu
 
 const dismissedIn = (ledger: HeldLedger, pr: number, repo: string | undefined): string[] => (ledger.dismissed ?? []).filter(ofPull(pr, repo)).map((d) => d.key);
 
+const ledgerOf = (ticket: string): string => `accord/tickets/${ticket}/ledger.md`;
+
+/**
+ * The ledger of `ticket` on `branch`: as this checkout has it where it is on that branch, and as origin had it at the last fetch. Nothing is fetched here. A checkout that holds every commit of origin's branch is
+ * taken alone, so that an entry taken out here stays out before it is pushed. Any trouble gives nothing.
+ */
+function ledgersOf(root: string, ticket: string, branch: string): { read: HeldLedger; here: boolean }[] {
+  const ref = originRef(branch);
+  if (!SAFE_ID.test(ticket) || ref === undefined) return [];
+  const rel = ledgerOf(ticket);
+  try {
+    const checkout = currentBranch(root) === branch ? textAt(join(root, rel)) : undefined;
+    const pushed = checkout !== undefined && holds(root, ref) ? undefined : catBatch(root, [`${ref}:${rel}`], rel)[0];
+    return ([[checkout, true], [pushed, false]] as const).flatMap(([text, here]) => (text === undefined ? [] : [{ read: heldFromLedger(text), here }]));
+  } catch {
+    // a branch git cannot read holds nothing
+    return [];
+  }
+}
+
+/** The loop of pull request `pr` that the ledger of `ticket` holds on `branch`, and `broken` when a loop line there does not read. */
+export function ledgerLoop(root: string, ticket: string, branch: string, pr: number): { loop: PrLoop | undefined; broken: boolean } {
+  let loop: PrLoop | undefined;
+  let broken = false;
+  for (const { read } of ledgersOf(root, ticket, branch)) {
+    broken ||= read.brokenLoop === true;
+    loop = countedLoop(loop, read.loops?.find(ofPull(pr, undefined))?.loop);
+  }
+  return { loop, broken };
+}
+
+/** The loop of pull request `pr` of this repository as it is counted: the record of this clone under `key`, where it is of `ticket`, and the ledger on `branch`. `kept` is the ledger's alone. */
+export function loopOn(root: string, ticket: string, key: string, branch: string, pr: number): { loop: PrLoop | undefined; kept: PrLoop | undefined } {
+  const pull = readWork(root).work.pulls[key];
+  const kept = ledgerLoop(root, ticket, branch, pr).loop;
+  return { loop: countedLoop(pull?.ticket === ticket ? pull.loop : undefined, kept), kept };
+}
+
+/** The loops the ledger of `ticket` holds on any of `branches`, by the number of a pull request of this repository. */
+export function ledgerLoops(root: string, ticket: string, branches: readonly string[]): Map<number, PrLoop> {
+  const loops = new Map<number, PrLoop>();
+  for (const branch of new Set(branches)) {
+    for (const { read } of ledgersOf(root, ticket, branch)) {
+      for (const { pr, repo, loop } of read.loops ?? []) if (repo === undefined) loops.set(pr, countedLoop(loops.get(pr), loop) ?? loop);
+    }
+  }
+  return loops;
+}
+
+/**
+ * Puts `loop` into the ledger of `ticket` as the loop of pull request `pr`, or takes its line out without one, and commits the ledger alone. This checkout has to be on `branch`, the pull request's. Returns what
+ * was done, or `why` nothing could be.
+ */
+export function keepLoop(at: { root: string; snapshot: RepoSnapshot }, ticket: string, branch: string, pr: number, loop: PrLoop | undefined): { wrote: 'committed' | 'uncommitted' | 'nothing' } | { why: string } {
+  const { root, snapshot } = at;
+  if (currentBranch(root) !== branch) return { why: `this checkout is not on ${shown(branch)}, the branch of the pull request` };
+  if (ignoredBy(root, ledgerOf(ticket)) !== undefined) return { why: 'git ignores accord/' };
+  if (doneOnDefaultBranch(root, ticket)) return { why: `${ticket} is done on the default branch` };
+  try {
+    const result = writeLedger(
+      root,
+      ticket,
+      (text) => {
+        const next = heldSection(text, { loop: { pr, loop } });
+        if (next === undefined || loop === undefined) return next;
+        // a fence another writer left open would swallow the line
+        if (!sameRounds(heldFromLedger(next).loops?.find(ofPull(pr, undefined))?.loop, loop)) throw new Error('the line would not read back');
+        return next;
+      },
+      renderSubject(snapshot.config, 'slice_pr', ticket, 'bot review rounds'),
+    );
+    return { wrote: result === 'committed' ? 'committed' : result === 'written' ? 'uncommitted' : 'nothing' };
+  } catch (err) {
+    return { why: shown(ghFirstLine(err)) };
+  }
+}
+
 /**
  * The drafts the ledger of `ticket` holds for pull request `pr`, of `repo` when it is one of another repository, on each of `branches`, and the keys of the items it holds as rejected: as this checkout has it where
- * it is on that branch, and as origin had it at the last fetch. Nothing is fetched here. A checkout that holds every commit of origin's branch is taken alone, so that an entry taken out here stays out before it is
- * pushed. Any trouble gives nothing of that branch.
+ * it is on that branch, and as origin had it at the last fetch, as `ledgersOf` reads it.
  */
 export function ledgerHeld(root: string, ticket: string, branches: readonly string[], pr: number, repo?: string): { drafts: LedgerFound[]; dismissed: string[]; unread: number } {
   const drafts: LedgerFound[] = [];
   const dismissed = new Set<string>();
   let unread = 0;
-  if (!SAFE_ID.test(ticket)) return { drafts, dismissed: [], unread };
-  const rel = `accord/tickets/${ticket}/ledger.md`;
   for (const branch of new Set(branches)) {
-    const ref = originRef(branch);
-    if (ref === undefined) continue;
-    try {
-      const checkout = currentBranch(root) === branch ? textAt(join(root, rel)) : undefined;
-      const pushed = checkout !== undefined && holds(root, ref) ? undefined : catBatch(root, [`${ref}:${rel}`], rel)[0];
-      const taken = new Set<string>();
-      for (const [text, here] of [[checkout, true], [pushed, false]] as const) {
-        if (text === undefined) continue;
-        const read = heldFromLedger(text);
-        unread = Math.max(unread, read.unread);
-        for (const key of dismissedIn(read, pr, repo)) dismissed.add(key);
-        for (const draft of read.drafts.filter(ofPull(pr, repo))) {
-          const mark = draftMark(draft);
-          if (!taken.has(mark)) drafts.push({ ...draft, branch, here });
-          taken.add(mark);
-        }
+    const taken = new Set<string>();
+    for (const { read, here } of ledgersOf(root, ticket, branch)) {
+      unread = Math.max(unread, read.unread);
+      for (const key of dismissedIn(read, pr, repo)) dismissed.add(key);
+      for (const draft of read.drafts.filter(ofPull(pr, repo))) {
+        const mark = draftMark(draft);
+        if (!taken.has(mark)) drafts.push({ ...draft, branch, here });
+        taken.add(mark);
       }
-    } catch {
-      // a branch git cannot read holds nothing for this list
     }
   }
   return { drafts, dismissed: [...dismissed], unread };
@@ -233,7 +303,7 @@ export function takeSendLock(root: string, pr: number): SendLock | undefined {
   };
 }
 
-/** Reads the record, applies `change` and writes the result, all under the holds lock, so two commands never lose each other's drafts. `aside` names the file an unreadable record was moved to. */
+/** Reads the record, applies `change` and writes the result, all under the holds lock, so two commands never lose each other's drafts. `aside` names the file an unreadable record was moved to, and the new record says that one was lost. */
 export function updateWork(root: string, change: (work: PrWork) => PrWork): { aside?: string } {
   return withHoldsLock(
     folderOf(root),
@@ -245,6 +315,7 @@ export function updateWork(root: string, change: (work: PrWork) => PrWork): { as
       if (!read.whole) {
         aside = `${file}.unread-${Date.now()}-${process.pid}`;
         replace(file, aside);
+        read.work.lost = true;
       }
       const tmp = `${file}.${process.pid}.tmp`;
       try {

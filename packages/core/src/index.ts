@@ -306,7 +306,7 @@ export { ACCORD_BEGIN, ACCORD_END, blockChange, blockHead, earlierSlicesSection,
 export type { TouchedSlices } from './pr/block.js';
 export { claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, readClaimsReply } from './pr/claims.js';
 export type { Claim, ClaimVerdict } from './pr/claims.js';
-export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitle, prTitleProblem, restrictedSliceTitle, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
+export { deployOrderBlock, epicBody, fillTemplate, findTemplate, plain as plainLine, prFacts, prTitle, prTitleProblem, restrictedSliceTitle, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
 export type { PrFacts, SlicePart, TemplateSection } from './pr/template.js';
 export { createLine } from './pr/create-line.js';
 export type { CreateLineParts } from './pr/create-line.js';
@@ -317,20 +317,24 @@ export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';
 export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
 // One classification of who wrote a piece of pull request feedback, and what of it still waits for an answer.
 export { mayDrive, postingOf, REPLY_KINDS, replyRule, resolveRule, reviewRule } from './pr/levels.js';
-export type { Allowed, FixRecord, PostLevel, Posting, ReplyFacts, ReplyKind, ResolveFacts, ReviewFacts, ReviewFinding } from './pr/levels.js';
-export { answeredBy, draftMark, emptyWork, formatWork, itemKey, parseWork, REPLY_MAX, undismissed, withDismissed, withHeld, withListed, withoutDismissed, withoutHeld, withSelf, withShown, WORK_HELD_MAX, WORK_PULLS_MAX } from './pr/work.js';
+export type { Allowed, ConfigLevel, FixRecord, PostLevel, Posting, ReplyFacts, ReplyKind, ResolveFacts, ReviewFacts, ReviewFinding } from './pr/levels.js';
+export { answeredBy, draftMark, emptyWork, formatWork, itemKey, parseWork, REPLY_MAX, undismissed, withDismissed, withHeld, withListed, withLoop, withoutDismissed, withoutHeld, withSelf, withShown, WORK_HELD_MAX, WORK_PULLS_MAX } from './pr/work.js';
 export type { HeldReply, PrWork, PullWork } from './pr/work.js';
+export { countedLoop, levelFor, levelInstead, levelsIn, loopBotItem, loopEnd, loopYes, nextRound as nextBotRound, ranAtMax, REVIEW_LEVELS, sameRounds, withDeclined, withNoPoint, withoutDeclined } from './pr/loop.js';
+export type { BotRoundFacts, DeclinedItem, Instead, LoopEnd, LoopEndFacts, LoopRound, NextRound as NextBotRound, PrLoop, RefusalFacts, ReviewLevel } from './pr/loop.js';
 // The held drafts of a session whose machine is thrown away, in the ticket's ledger.
 export { heldFromLedger, heldSection } from './pr/work-ledger.js';
-export type { Dismissed, HeldChange, HeldLedger, LedgerDraft } from './pr/work-ledger.js';
+export type { Dismissed, HeldChange, HeldLedger, LedgerDraft, LedgerLoop } from './pr/work-ledger.js';
 export { botName, shownLogin, TRUSTED, whoOf } from './pr/author.js';
+export { botVerdict, UNABLE } from './pr/bot.js';
+export type { BotItem, BotRound, BotVerdict } from './pr/bot.js';
 export type { Author, Who } from './pr/author.js';
 export { decidingComment, inboxLines, resolvePrWorks, PULLS_READ, unhandledItems } from './pr/inbox.js';
 export type { InboxPull, InboxRead, PrItem, PullFacts } from './pr/inbox.js';
 // `startOf` of the slice records holds the plain name here
 export { startLine, startOf as prStartOf } from './pr/start.js';
 export type { NamedWhy, Start, StartFacts } from './pr/start.js';
-export { approvalsOf, awaiting, feedbackFile, feedbackItems, feedbackOf, itemMark, leftOutOf } from './pr/feedback.js';
+export { approvalsOf, awaiting, feedbackFile, feedbackItems, feedbackOf, itemMark, leftOutOf, roundFeedback } from './pr/feedback.js';
 export { postable, verdictsOf } from './pr/review-post.js';
 export type { FindingVerdicts } from './pr/review-post.js';
 export type { Allows, FeedbackComment, FeedbackNote, FeedbackReview, FeedbackThread, Reviewer, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from './pr/feedback.js';

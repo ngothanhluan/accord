@@ -210,3 +210,75 @@ it('risk:regression the judge keeps one comment at a time outside a loop and sta
     'fails its re-check twice leaves the batch and goes through `accord-debug`',
   ]);
 });
+
+/** One `## ` section of loop.md. */
+const part = (name: string): string => {
+  const text = loop();
+  const start = text.indexOf(`## ${name} `);
+  if (start < 0) return '';
+  const end = text.indexOf(' ## ', start);
+  return end < 0 ? text.slice(start) : text.slice(start, end);
+};
+
+it('risk:safety a loop that is over takes one review and one verify for all fixes, asks the bot once more for changed code, and says ready only for a verified last head', () => {
+  expect(step('What comes next')).toContain('`the loop is over`: go to `## The end`');
+  const end = part('The end');
+  expectOrder(end, [
+    '`./fix.md` once for all the fixes of the loop',
+    'no verify has passed since the last of them',
+    'one review round and one verify',
+    'code changed since the head of the last round',
+    '`accord worktree push <id> --branch`',
+    'ask the bot once more, step 1',
+    'counts as a round',
+    'ready only when a verify has passed on its last head',
+  ]);
+  expectAll(end, ['never on the `next:` line', 'the cap allows none', 'the bot has not seen those fixes']);
+});
+
+it('risk:regression the report of a loop names rounds, fixes, declines, what is left and the people who wait, and asks no person for a review', () => {
+  expectAll(part('The end'), [
+    '`accord pr loop <id> --pr <n>`',
+    'the rounds',
+    'each fix with its commit',
+    'each decline with its reason',
+    'what is left open',
+    'the comments of people that wait, with the command for them',
+    'Request no review from a person.',
+    '`--close`, only when the owner asks',
+  ]);
+});
+
+it('risk:safety a bot that failed or did not answer, a refused request and a reached cap are no clean end, and the fixes made are still reviewed and verified', () => {
+  expectAll(part('The end'), ['ends short', '`bot-failed`', '`limit`', '`refused:`', 'the cap with the owner\'s no', 'None of these is a clean end', 'says so first', 'still take `./fix.md`']);
+  expect(step('Wait')).toContain('that loop ended short, as `## The end` says');
+});
+
+it('risk:regression a sliced ticket works the lowest open pull request first, carries its fixes with merges only, and is reviewed after the last loop', () => {
+  expectOrder(part('A sliced ticket'), [
+    'lowest open pull request',
+    'until its loop ends',
+    '`accord worktree slice <id> <j>`',
+    '`accord worktree sync <id>`',
+    '`accord worktree push <id> --branch`',
+    'merges only',
+    'Then the next open pull request',
+    'after the last slice',
+    'its own steps',
+  ]);
+  expect(part('A sliced ticket')).toContain('called ready before the verify of its slice passed on its last head');
+});
+
+it('risk:regression after a clear or in a new session the loop starts at accord pr loop, and work not yet pushed is not judged again', () => {
+  const back = part('After a clear');
+  expectAll(back, ['/clear', 'a new session', '`accord pr loop <id> --pr <n>`', 'never at a request', '`not started`', 'step 1', '`git status --short`', 'not yet pushed', 'step 7']);
+  expect(loop().indexOf('start as `## After a clear` says')).toBeGreaterThan(-1);
+  expect(loop().indexOf('start as `## After a clear` says')).toBeLessThan(loop().indexOf('**Request.**'));
+});
+
+it('risk:regression a request in any words reaches the loop through route.md, and slices.md names loop.md', () => {
+  const route = flat(source('accord/route.md'));
+  expectAll(route.slice(route.indexOf('## Accord itself'), route.indexOf('## Review code')), ['until it has nothing more', 'in any words', '`/accord-resolve-pr <id> --loop <bot>`']);
+  const slices = flat(source('accord/slices.md'));
+  expectAll(slices.slice(slices.indexOf('## A change to an earlier slice')), ['bot review loop', 'lowest open pull request first', '`loop.md`']);
+});

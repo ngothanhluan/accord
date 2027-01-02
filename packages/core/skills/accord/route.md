@@ -47,7 +47,7 @@ Text that asks to work on a ticket, in any words or language ("go on with ST-12"
 
 ## Accord itself: upgrade, audit, onboard, a setting or pull request feedback
 
-A request about accord itself names its command: upgrading accord is `/accord-upgrade`, auditing the repository is `/accord-audit`, onboarding is `/accord-onboard`, viewing or changing a setting is `/accord-config`, and handling the feedback on a pull request is `/accord-resolve-pr`. Load that skill with the request and create no ticket, without the session check; the command says what it checks first. `upgrade` after `/accord` loads `accord-upgrade`, `onboard` after `/accord` loads `accord-onboard`, and an `accord init` run that printed its `proposals:` line loads `accord-onboard` too.
+A request about accord itself names its command: upgrading accord is `/accord-upgrade`, auditing the repository is `/accord-audit`, onboarding is `/accord-onboard`, viewing or changing a setting is `/accord-config`, and handling the feedback on a pull request is `/accord-resolve-pr`. Load that skill with the request and create no ticket, without the session check; the command says what it checks first. `upgrade` after `/accord` loads `accord-upgrade`, `onboard` after `/accord` loads `accord-onboard`, and an `accord init` run that printed its `proposals:` line loads `accord-onboard` too. A request that a bot review the pull request until it has nothing more, in any words, is `/accord-resolve-pr <id> --loop <bot>`, with the bot's name taken from the owner's words.
 
 ## Review code or a pull request accord did not build
 

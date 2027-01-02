@@ -317,7 +317,7 @@ export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';
 export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
 // One classification of who wrote a piece of pull request feedback, and what of it still waits for an answer.
 export { mayDrive, postingOf, REPLY_KINDS, replyRule, resolveRule, reviewRule } from './pr/levels.js';
-export type { Allowed, FixRecord, PostLevel, Posting, ReplyFacts, ReplyKind, ResolveFacts, ReviewFacts, ReviewFinding } from './pr/levels.js';
+export type { Allowed, ConfigLevel, FixRecord, PostLevel, Posting, ReplyFacts, ReplyKind, ResolveFacts, ReviewFacts, ReviewFinding } from './pr/levels.js';
 export { answeredBy, draftMark, emptyWork, formatWork, itemKey, parseWork, REPLY_MAX, undismissed, withDismissed, withHeld, withListed, withoutDismissed, withoutHeld, withSelf, withShown, WORK_HELD_MAX, WORK_PULLS_MAX } from './pr/work.js';
 export type { HeldReply, PrWork, PullWork } from './pr/work.js';
 // The held drafts of a session whose machine is thrown away, in the ticket's ledger.

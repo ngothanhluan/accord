@@ -7,15 +7,25 @@ import type { Who } from './author.js';
 /** How far `review.post` lets accord post without a yes. */
 export type PostLevel = 'draft' | 'post' | 'auto';
 
-/** The three keys that say what goes out in the owner's name, and how a session begins when a pull request waits. */
+/** A level of Copilot's review that a key can name. `max` and `adaptive`, which lets Copilot pick a level up to max, are none: they run only when somebody types them. */
+export type ConfigLevel = 'lite' | 'balanced';
+
+/** What goes out in the owner's name, how a session begins when a pull request waits, and how a bot review loop asks. */
 export interface Posting {
   post: PostLevel;
   resolve: 'on' | 'off';
   attribution: 'on' | 'off';
   autoStart: 'start' | 'notice' | 'off';
+  botReplies: 'ask' | 'auto';
+  botRounds: number;
+  botEffortFirst: ConfigLevel;
+  botEffortLater: ConfigLevel;
 }
 
-/** The four values with their defaults, and the only reader of the keys. A value the schema would refuse reads as the careful side: draft, no resolving, the attribution line on, nothing started. */
+/** A level key: the default when it is not set, and the cheapest level for a value that is none. */
+const levelKey = (value: string | undefined, unset: ConfigLevel): ConfigLevel => (value === undefined ? unset : value === 'balanced' ? 'balanced' : 'lite');
+
+/** The values with their defaults, and the only reader of the keys. A value the schema would refuse reads as the careful side: draft, no resolving, the attribution line on, nothing started, and a loop that asks, stops after one round and asks for lite. */
 export function postingOf(config: AccordConfig | undefined): Posting {
   const review = config?.review;
   return {
@@ -23,6 +33,10 @@ export function postingOf(config: AccordConfig | undefined): Posting {
     resolve: review?.resolve === 'on' ? 'on' : 'off',
     attribution: review?.attribution === 'off' ? 'off' : 'on',
     autoStart: review?.auto_start === undefined || review.auto_start === 'start' ? 'start' : review.auto_start === 'off' ? 'off' : 'notice',
+    botReplies: review?.bot_replies === 'auto' ? 'auto' : 'ask',
+    botRounds: review?.bot_rounds === undefined ? 5 : /^[1-9][0-9]?$/.test(review.bot_rounds) ? Number(review.bot_rounds) : 1,
+    botEffortFirst: levelKey(review?.bot_effort_first, 'balanced'),
+    botEffortLater: levelKey(review?.bot_effort_later, 'lite'),
   };
 }
 

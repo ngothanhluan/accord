@@ -75,8 +75,8 @@ export function readInboxRest(
       try {
         listed = rows(gh(['api', `repos/${slug}/pulls?state=open&sort=updated&direction=desc&per_page=100`, '--paginate', '--jq', LIST_JQ]));
       } catch (e) {
-        // without this repository's list there is nothing to show
-        if (i === 0 || !late(e)) throw e;
+        // without this repository's list there is nothing to show; a declared one that is refused or slow costs its own lines alone
+        if (i === 0) throw e;
         unreadRepos.push(name ?? slug);
         continue;
       }
@@ -104,8 +104,9 @@ export function readInboxRest(
       try {
         mine.push({ ...pull, items: itemsOf(gh, slug, pull, viewer, selvesOf(root, pull.head)) });
       } catch (e) {
-        if (!late(e)) throw e;
-        out = true;
+        // a declared repository may refuse its feedback too, and only a read that ran out of time stops the ones after it
+        if (late(e)) out = true;
+        else if (pull.repo === undefined) throw e;
         unread.push(placeOf(pull));
       }
     }

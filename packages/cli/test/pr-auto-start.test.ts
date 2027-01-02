@@ -164,6 +164,33 @@ it('risk:consent a config with a value accord does not know names the pull reque
   expect(r.out).not.toContain('this session handles');
 }, 120_000);
 
+/** Every way a start fires by itself, each as the command its host runs and what that host writes on stdin. */
+const WAYS: [string, string[], Record<string, string> | undefined][] = [
+  ['a session start', ['hook', 'session-start'], { source: 'startup' }],
+  ['a resume', ['hook', 'session-resume'], { source: 'resume' }],
+  ['a clear', ['hook', 'session-resume'], { source: 'clear' }],
+  ['the dashboard', ['dashboard'], undefined],
+  ['a typed /accord', ['hook', 'prompt-expansion'], { command_name: 'accord', command_args: 'fix the login' }],
+];
+
+it('risk:consent where CI is set a session names the pull requests and starts none, and a Claude Code cloud session still starts', async () => {
+  const repo = githubRepo(dirs);
+  waiting();
+  const fire = (argv: string[], more: Record<string, string> | undefined, env: Record<string, string>) => run(argv, repo, { ...envOf(A), ...env }, more === undefined ? undefined : stdin(repo, more));
+
+  for (const [name, argv, more] of WAYS) {
+    const ci = await fire(argv, more, { CI: 'true' });
+    expect(ci.code, name + ci.err).toBe(0);
+    expect(ci.out, name).toContain(LINE);
+    expect(ci.out, name).toContain(ASKED);
+    expect(ci.out, name).not.toContain('this session handles');
+    // control: a cloud session is a host the person set up to run by itself, whatever CI says there
+    expect((await fire(argv, more, { CI: 'true', CLAUDE_CODE_REMOTE: 'true' })).out, name).toContain(STARTS);
+  }
+  // the values that say no CI, as the gate reads them
+  for (const value of ['', '0', 'false']) expect((await fire(['dashboard'], undefined, { CI: value })).out, value).toContain(STARTS);
+}, 240_000);
+
 const person = (cwd: string, state: string) => run(['pr', 'auto-start', state], cwd);
 
 /** A linked worktree of `repo` in its own temporary folder. */

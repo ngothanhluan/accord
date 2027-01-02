@@ -11,7 +11,7 @@ import { readInbox } from '../load/pr-inbox.js';
 import type { InboxRepo } from '../load/pr-inbox.js';
 import type { Claimed } from '../load/pr-inbox-rest.js';
 import { heldOf, ledgerHeld, mergeDrafts, remoteSession } from '../load/pr-work.js';
-import { claudeEnv, isLive, processTable, sameSession } from '../load/proc.js';
+import { ciRun, claudeEnv, isLive, processTable, sameSession } from '../load/proc.js';
 import { originOf } from '../load/repos.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
@@ -111,8 +111,9 @@ function startLines(env: NodeJS.ProcessEnv, root: string, team: Posting['autoSta
       const works = worksTicket(root, marker, snapshot(), root);
       return works === undefined ? undefined : (works.id ?? '');
     };
-    // the person's own switch turns a start into a notice; accord switched off starts nothing either, in a session that reads the lines because it was asked to
-    const { start } = startOf(read, { of, working, heldElsewhere: (ticket) => heldElsewhere(env, root, marker, ticket), team, person: autoStartOff(root) || isOff(root) ? 'off' : 'start' });
+    // the person's own switch turns a start into a notice; accord switched off starts nothing either, in a session that reads the lines because it was asked to, and nor does a CI run, where nobody is there to stop it;
+    // a cloud session is a host the person set up to run alone, whatever CI says there
+    const { start } = startOf(read, { of, working, heldElsewhere: (ticket) => heldElsewhere(env, root, marker, ticket), team, person: autoStartOff(root) || isOff(root) || (ciRun(env) && !remoteSession(env)) ? 'off' : 'start' });
     return start === undefined ? [] : [startLine(start.pull.number, start.ticket)];
   } catch {
     return [];

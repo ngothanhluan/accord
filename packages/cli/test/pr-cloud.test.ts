@@ -3,7 +3,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inboxLines, itemMark } from '@accord-dev/accord-core';
+import { inboxLines, itemMark, startLine } from '@accord-dev/accord-core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG } from '../../../test/helpers/lane.js';
 import { readInbox } from '../src/load/pr-inbox.js';
@@ -154,6 +154,48 @@ it('risk:availability the REST reads share one limit that only goes down, and a 
   rest(three, { fail: (path) => (path === 'repos/acme/app/pulls/2/comments' ? ghFailed('gh: Server Error (HTTP 500)\n') : undefined) });
   const failed = readInbox('.', {}, { repos: [{ slug: 'acme/app' }], limitMs: 10_000 });
   expect(failed !== undefined && 'failed' in failed).toBe(true);
+});
+
+// the proxy of a cloud session serves only the repositories attached to it: the words a refused one is documented to start with and to hold
+const UNATTACHED = ghFailed('gh: GitHub access to acme/lib is not enabled for this session (HTTP 403)\n');
+const DECLARED = CONFIG + 'repos:\n  lib:\n    remote: https://github.com/acme/lib.git\n  web:\n    remote: https://github.com/acme/web.git\n';
+
+const three: InboxSpec = {
+  mine: [
+    { number: 12, head: 't/T-1', threads: [{ id: 101, by: COLLEAGUE }] },
+    { number: 3, repo: 'acme/lib', comments: [{ id: 103, by: COLLEAGUE }] },
+    { number: 5, repo: 'acme/web', comments: [{ id: 105, by: COLLEAGUE }] },
+  ],
+};
+
+it('risk:availability a declared repository that is refused is named as not read, and the other lines and the start line stay', async () => {
+  const repo = githubRepo(dirs);
+  writeFiles(repo, { 'accord/config.yml': DECLARED });
+  rest(three, { fail: (path) => (path.startsWith('repos/acme/lib/') ? UNATTACHED : undefined) });
+  const r = await start(repo, { CLAUDE_CODE_SESSION_ID: 's-1', CLAUDE_PID: String(process.pid) });
+
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(inboxOf(r.out)).toEqual([
+    'PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12',
+    'PR web#5: 1 unhandled item, no accord ticket -> gh pr view https://github.com/acme/web/pull/5 --web',
+    'not read: repository lib',
+    startLine(12, 'T-1'),
+  ]);
+}, 120_000);
+
+it('risk:availability a refused feedback read of a declared repository names that pull request, and a refusal on this repository stays a failed read', () => {
+  const repos = [{ slug: 'acme/app' }, { slug: 'acme/lib', name: 'lib' }, { slug: 'acme/web', name: 'web' }];
+  const read = (refused: string) => {
+    rest(three, { fail: (path) => (path.startsWith(refused) ? UNATTACHED : undefined) });
+    return readInbox('.', {}, { repos, limitMs: 10_000 });
+  };
+  const got = read('repos/acme/lib/pulls/3/');
+  expect(got !== undefined && 'read' in got && [got.read.mine.map((p) => p.number), got.read.unread?.map((p) => [p.repo, p.number])]).toEqual([[12, 5], [['lib', 3]]]);
+
+  for (const own of ['repos/acme/app/pulls?', 'repos/acme/app/pulls/12/']) {
+    const failed = read(own);
+    expect(failed !== undefined && 'failed' in failed, own).toBe(true);
+  }
 });
 
 const NO_USER = ghFailed('gh: Resource not accessible by integration (HTTP 403)\n');

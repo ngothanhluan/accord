@@ -49,7 +49,7 @@ export interface InboxRead {
   asked: Pick<InboxPull, 'number' | 'repo' | 'link'>[];
   mineCut: boolean;
   askedCut: boolean;
-  /** The own pull requests whose feedback was not read, and the declared repositories that were not listed: a read that stops at its time limit names them. */
+  /** The own pull requests whose feedback was not read, and the declared repositories that were not listed: a read that stops at its time limit names them, as does one a declared repository refuses. */
   unread?: Pick<InboxPull, 'number' | 'repo' | 'link'>[];
   unreadRepos?: string[];
 }

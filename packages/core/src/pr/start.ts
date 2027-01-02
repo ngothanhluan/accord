@@ -14,7 +14,7 @@ export interface StartFacts {
   heldElsewhere: (ticket: string) => boolean;
   /** `review.auto_start` of the team. */
   team: 'start' | 'notice' | 'off';
-  /** The person's own switch for this clone. */
+  /** The person's own switch for this clone, 'off' also where the host says that nothing may start here. */
   person: 'start' | 'off';
 }
 

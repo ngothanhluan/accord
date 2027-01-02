@@ -49,6 +49,9 @@ export function processTable(): ProcRow[] {
   }
 }
 
+/** A CI run: `CI` is set to anything but empty, `0` or `false`. */
+export const ciRun = (env: NodeJS.ProcessEnv): boolean => env.CI !== undefined && !['', '0', 'false'].includes(env.CI);
+
 /** The Claude Code session variables, or undefined in another tool (D-17). */
 export function claudeEnv(env: NodeJS.ProcessEnv): { marker: string; pid: number } | undefined {
   const marker = env.CLAUDE_CODE_SESSION_ID ?? '';

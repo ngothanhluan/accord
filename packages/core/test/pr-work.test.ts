@@ -1,6 +1,6 @@
 // The work record of pull requests (pr/work.ts): what a file may hold, what a new draft replaces and what the bounds drop. The file's text goes out in the owner's name after a yes, so every field is checked.
 import { describe, expect, it } from 'vitest';
-import { answeredBy, emptyWork, formatWork, itemKey, parseWork, withHeld, withListed, withoutHeld, withSelf, WORK_HELD_MAX, WORK_PULLS_MAX } from '../src/index.js';
+import { answeredBy, emptyWork, formatWork, itemKey, parseWork, withDismissed, withHeld, withListed, withoutHeld, withSelf, WORK_HELD_MAX, WORK_PULLS_MAX } from '../src/index.js';
 import type { HeldReply, PrWork } from '../src/index.js';
 
 const draft = (keys: string[], over: Partial<HeldReply> = {}): HeldReply => ({ keys, kind: 'declined', body: 'no', at: '2027-01-01T10:00:00.000Z', ...over });
@@ -91,4 +91,31 @@ it(`risk:boundary a pull request keeps its ${WORK_HELD_MAX} newest drafts`, () =
   for (let n = 1; n <= WORK_HELD_MAX + 2; n++) work = one(work, [`issuecomment-${n}:${n}:${M}`], String(n));
   expect(work.pulls[PULL].held.length).toBe(WORK_HELD_MAX);
   expect(work.pulls[PULL].held[0].body).toBe('3');
+});
+
+it('risk:data-loss a dismissed draft leaves the record, its item is kept as dismissed through every later write and read', () => {
+  const work = one(one(emptyWork(), [A], 'first'), [B], 'second');
+  const gone = withDismissed(work, PULL, (h) => h.body === 'first', [A]);
+  expect([heldOf(gone), gone.pulls[PULL].dismissed]).toEqual([[`${B} second`], [A]]);
+  // the last draft leaving takes the pull request away only when nothing was dismissed on it
+  const empty = withoutHeld(gone, PULL, () => true);
+  expect(empty.pulls[PULL].dismissed).toEqual([A]);
+  expect(parseWork(formatWork(empty))).toEqual({ work: empty, whole: true });
+  expect(one(empty, [C], 'third').pulls[PULL].dismissed).toEqual([A]);
+  expect(parseWork(JSON.stringify({ version: 1, pulls: { [PULL]: { ticket: 'T-1', at: 'x', dismissed: ['nonsense', A], held: [] } } })).work.pulls[PULL].dismissed).toEqual([A]);
+});
+
+it('risk:regression a new draft for a dismissed item lifts the dismissal, so that the item counts as drafted again', () => {
+  const dismissed = withDismissed(one(one(emptyWork(), [A], 'first'), [B], 'second'), PULL, () => true, [A, B]);
+  const again = one(dismissed, [`discussion_r101:102:${M}`], 'again');
+  expect([again.pulls[PULL].dismissed, heldOf(again).length]).toEqual([[B], 1]);
+  expect(one(again, [B], 'also').pulls[PULL].dismissed).toBeUndefined();
+});
+
+it('risk:data-loss a pull request with no draft left goes before one that still holds a draft', () => {
+  const at = (n: number): string => new Date(Date.UTC(2027, 0, 1, 0, n)).toISOString();
+  let work = withHeld(emptyWork(), 'acme/app#1', 'T-1', draft([A], { at: at(1) }), false);
+  for (let n = 2; n <= WORK_PULLS_MAX; n++) work = withDismissed(withHeld(work, `acme/app#${n}`, 'T-1', draft([A], { at: at(n) }), false), `acme/app#${n}`, () => true, [A]);
+  const over = withHeld(work, 'acme/app#101', 'T-1', draft([A], { at: at(101) }), false);
+  expect([heldOf(over, 'acme/app#1').length, over.pulls['acme/app#2'], Object.keys(over.pulls).length]).toEqual([1, undefined, WORK_PULLS_MAX]);
 });

@@ -4,7 +4,7 @@ import { visible } from '../commits/rule.js';
 import { fnv1a64 } from '../gate/hash.js';
 import { shownLogin, whoOf } from './author.js';
 import type { Author, Who } from './author.js';
-import { decidingComment, unhandledItems } from './inbox.js';
+import { apartFromHeld, decidingComment, unhandledItems } from './inbox.js';
 import type { PrItem } from './inbox.js';
 
 /** One comment or review as the host read it; `author` is null for a deleted account. */
@@ -268,13 +268,16 @@ function notForThisRun(feedback: PrFeedback, allows: Allows): string[] {
   return lines.length === 0 ? [] : ['', '## Not for this run', '', ...lines];
 }
 
+/** The items that still wait: the unhandled ones but those whose draft the owner rejected, at the comment that draft was judged on. */
+export const awaiting = (items: readonly PrItem[], dismissed: readonly string[] = []): PrItem[] => apartFromHeld(unhandledItems(items), [], dismissed).open;
+
 /**
  * The file: a title, the line that says its text is data, then one block for each item. `key:` names an item together with its newest comment and the mark of its texts, so an answer to a thread that moved on, or to an
  * item edited since, can be told from one to the item as it was read. The links are built from the checked repository, number and ref. With `allows`, an item it refuses is left out and so is a refused comment inside a
- * kept one; the mark still covers every comment, so a key is the same in both files.
+ * kept one; the mark still covers every comment, so a key is the same in both files. An item of `dismissed`, whose draft the owner rejected, stands as handled, so that no later run drafts it again.
  */
-export function feedbackFile(feedback: PrFeedback, allows?: Allows): string {
-  const waiting = new Set(unhandledItems(feedbackItems(feedback)));
+export function feedbackFile(feedback: PrFeedback, allows?: Allows, dismissed: readonly string[] = []): string {
+  const waiting = new Set(awaiting(feedbackItems(feedback), dismissed));
   const out = [`# Feedback on ${feedback.repo}#${feedback.number} at ${feedback.head}`, '', DATA];
   const all = entriesOf(feedback);
   const entries = allows === undefined ? all : all.filter((e) => allows(e.item.who));

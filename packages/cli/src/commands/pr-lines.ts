@@ -1,5 +1,5 @@
 // The lines that name the pull requests waiting for the person: the repository from the origin of the folder and the declared ones from its config, the one read, the ticket of each head branch, the replies that wait
-// for the owner's yes (in the record of this machine and in the ticket's ledger), and core's rule and wording; in a Claude Code session also the one pull request the session handles. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
+// for the owner's yes (in the record of this machine and in the ticket's ledger) and the items whose draft the owner rejected, and core's rule and wording; in a Claude Code session also the one pull request the session handles. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, postingOf, progressOf, prStartOf as startOf, startLine, workOf } from '@accord-dev/accord-core';
@@ -154,7 +154,8 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
     let loaded: RepoSnapshot | undefined = root === ctx.root && ctx.claimRefs !== undefined ? ctx.snapshot : undefined;
     const snapshot = (): RepoSnapshot => (loaded ??= loadSnapshot(claimView()));
     const claimed = (): ReturnType<Claimed> => claimedBy(root, () => claimView().claims ?? {}, snapshot);
-    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declaredRepos(config)], limitMs, claimed });
+    const declared = declaredRepos(config);
+    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declared], limitMs, claimed });
     if (got === undefined) return { lines: [] };
     if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
     // set by a cloud session: there it is a line of every read, elsewhere the dashboard alone says it
@@ -167,12 +168,11 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
       const before = asked.get(pull);
       if (before !== undefined) return before;
       let known = factsOf(pull, snapshot());
-      // `accord pr reply` holds drafts for the pull requests of this repository only
-      if (pull.repo === undefined) {
-        const local = (held ??= heldOf(root)).get(`${repo}#${pull.number}`) ?? [];
-        const pushed = known.ticket === undefined ? [] : ledgerHeld(root, known.ticket, [pull.head], pull.number).drafts;
-        known = { ...known, held: mergeDrafts(local, pushed).map((draft) => draft.keys) };
-      }
+      // what the record holds is kept by the pull request's repository, so two of them with one number stay apart
+      const slug = pull.repo === undefined ? repo : declared.find((r) => r.name === pull.repo)?.slug;
+      const local = (held ??= heldOf(root)).get(`${slug}#${pull.number}`.toLowerCase());
+      const pushed = pull.repo !== undefined || known.ticket === undefined ? [] : ledgerHeld(root, known.ticket, [pull.head], pull.number).drafts;
+      known = { ...known, held: mergeDrafts(local?.held ?? [], pushed).map((draft) => draft.keys), dismissed: local?.dismissed };
       asked.set(pull, known);
       return known;
     };

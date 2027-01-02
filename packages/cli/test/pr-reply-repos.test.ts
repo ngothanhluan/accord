@@ -254,3 +254,33 @@ it('risk:regression an edited item of a declared repository is not answered, and
   const start = await run(['hook', 'session-start'], s.svc, {}, JSON.stringify({ cwd: s.svc, session_id: 's-1', source: 'startup' }));
   expect(lines(start.out).filter((l) => l.startsWith('PR '))).toEqual([`PR tools#12 (ST-9): 1 draft waits for your yes -> /accord-resolve-pr ${TOOLS_PR}`]);
 }, 300_000);
+
+it('risk:data-loss in a cloud session a draft of a declared repository stands in the claim branch’s ledger under that repository, is listed by its link alone, and is discarded there', async () => {
+  const s = await sandbox();
+  github(s);
+  const cloud = (pull: string, args: string[]) => run(['pr', 'reply', 'ST-9', '--pr', pull, ...args], s.svc, { CLAUDE_CODE_REMOTE: 'true' });
+  const inbox = async (): Promise<string[]> => {
+    const answer = inboxAnswer({ mine: [{ number: 12, repo: 'acme/tools', head: HEAD_BRANCH, threads: [{ id: 101, by: COLLEAGUE }] }] });
+    gh.answer = () => answer;
+    const start = await run(['hook', 'session-start'], s.svc, {}, JSON.stringify({ cwd: s.svc, session_id: 's-1', source: 'startup' }));
+    return lines(start.out).filter((l) => l.startsWith('PR '));
+  };
+
+  const held = await cloud(TOOLS_PR, ['--item', KEY, '--kind', 'declined', '--body', bodyFile('No.\n')]);
+
+  expect(held.code, held.out + held.err).toBe(0);
+  expect(readFileSync(join(s.svc, LEDGER), 'utf8')).toContain(`- held acme/tools#12 ${KEY} declined `);
+  expect(record(s)).toEqual({});
+  expect(await inbox()).toEqual([`PR tools#12 (ST-9): 1 draft waits for your yes -> /accord-resolve-pr ${TOOLS_PR}`]);
+  github(s);
+  expect((await cloud(TOOLS_PR, ['--held'])).out).toBe(`held: 1 declined ${LINK}101\n> No.\n`);
+  // origin's pull request of the same number holds nothing
+  expect((await cloud('12', ['--held'])).out).toBe('held: none\n');
+
+  github(s);
+  const gone = await cloud(TOOLS_PR, ['--discard', `${LINK}101`]);
+  expect(gone.code, gone.out + gone.err).toBe(0);
+  expect(gone.out).toContain(`discarded: declined ${LINK}101\n> No.\n`);
+  expect(readFileSync(join(s.svc, LEDGER), 'utf8')).toContain(`- discarded acme/tools#12 ${KEY}\n`);
+  expect(await inbox()).toEqual([]);
+}, 300_000);

@@ -5,7 +5,7 @@
 // 1 lint/gate failure, 2 usage or environment error.
 import { configPin, loadSnapshot } from '@accord-dev/accord-core';
 import type { Lane, RepoSnapshot } from '@accord-dev/accord-core';
-import { Command, CommanderError, Option } from 'commander';
+import { Argument, Command, CommanderError, Option } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
 import { anchor } from './commands/anchor.js';
 import { find } from './commands/find.js';
@@ -39,6 +39,8 @@ import { gate } from './commands/gate.js';
 import { hook, HOOK_EVENTS, hookRulesOnly, promptPrLines, wake } from './commands/hook.js';
 import { hookEarly, isWake } from './commands/hook-early.js';
 import { accordOff, accordOn } from './commands/off.js';
+import { prAutoStart } from './commands/pr-auto-start.js';
+import type { AutoStartState } from './commands/pr-auto-start.js';
 import { init } from './commands/init.js';
 import { lint } from './commands/lint.js';
 import { newTicket } from './commands/new-ticket.js';
@@ -549,7 +551,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   // Phase 8.1 D-01, D-03: the title and the body file of a ticket's pull request, from the team's template and what the ticket knows; `gh pr create` itself stays in the skills.
   // Phase 15 D-22: `pr` is a group so `pr wait <id>` can sit beside the body builder; `accord pr <id>` still means `accord pr build <id>`.
-  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says");
+  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits, feedback reads everything that stands on a pull request into one quoted file, reply answers an item of it: posted, or held for your yes, as review.post says, auto-start turns the automatic start off or on for you in this clone");
   prGroup
     .command('build <id>', { isDefault: true })
     .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, create: gh pr create ..., template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title:, body-file: and create: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs the create: line")
@@ -592,8 +594,18 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('feedback <pr>')
     .description("read every review, inline review thread and conversation comment of a pull request (a number of this repository, or its https://github.com/<owner>/<repo>/pull/<n> link) with gh into one quoted file that names who wrote each, its state and its link; prints pull request:, reviews:, items:, threads: and file: lines and no text of any comment; needs no ticket and writes nothing to GitHub; exit 2 with pr feedback: not read (<why>) and no file when any page cannot be read")
     .requiredOption('--out <file>', 'the name of the file, written to the report folder (.accord-reports/_diff/, git-ignored): a bare name, never a path')
-    .action((pr: string, o: { out: string }) => {
+    .option('--unasked', 'for a run nobody typed: the file holds the items of the owner, members, collaborators and Copilot, and those of anybody else stand as counts without their text')
+    .action((pr: string, o: { out: string; unasked?: boolean }) => {
       setCode(prFeedback(preflight(opts), pr, o));
+    });
+
+  // a person's own switch, so it takes no `preflight`, as `off` takes none: it works whatever the repository pins, and reads and writes one marker in the git folder
+  prGroup
+    .command('auto-start')
+    .description('off: a session in this clone names the pull requests that wait and starts none, in every worktree of it; on: the start is back, as far as review.auto_start of the team allows one; writes or removes only a marker in the git common folder, and no file git tracks')
+    .addArgument(new Argument('<state>', 'off or on').choices(['off', 'on']))
+    .action((state: AutoStartState) => {
+      setCode(prAutoStart({ root: repoRoot(opts.cwd), stdout: opts.stdout, stderr: opts.stderr }, state));
     });
 
   prGroup

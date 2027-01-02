@@ -1547,9 +1547,9 @@
       "file": "packages/core/skills/resolve-pr/SKILL.md",
       "rule": "5. **Fix.** Only once steps 3 and 4 are clear: a comment that holds and reports a failure in the work follows `./failure.md` from its step 1, through `accord-debug`, in lane M only; in lane S it is fixed as the lane S steps say, a bug getting a failing test first, then the fix and another review round. Classify each other comment that holds `patch`, `plan-gap` or `intent-gap` and handle them as the review stage of `/accord` handles one round's findings, the patch ones fixed together through a fresh executor in lane M, and by you yourself in lane S, which has no executor. The lane M executor's brief is `accord brief <id> --fix <findings file>`, built from those comments' findings as the review stage builds it. The fix then takes the path `./failure.md` gives a failure reported after verify: one new review round and then verify again for lane M, the lane S steps for lane S.",
       "cover": "rule",
-      "where": "packages/core/skills/resolve-pr/SKILL.md",
-      "text": "one new review round and then verify again for lane M, the lane S steps for lane S",
-      "plan": "17-15"
+      "where": "packages/core/skills/resolve-pr/fix.md",
+      "text": "`accord worktree push <id> --branch`; merges only.",
+      "plan": "26-24"
     },
     {
       "file": "packages/core/skills/resolve-pr/SKILL.md",

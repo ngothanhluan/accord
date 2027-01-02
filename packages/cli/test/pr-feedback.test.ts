@@ -208,3 +208,77 @@ it('risk:regression what names no pull request, and a file name that is a path, 
   expect(r.err).toContain('give the pull request');
   expect(fake.calls).toEqual([]);
 }, 120_000);
+
+it('risk:security a run nobody typed gets no text of an outsider or of another bot, which stand as counts, and the keys are those of the whole read', async () => {
+  const repo = githubRepo(dirs);
+  const bot = { login: 'coderabbitai', type: 'Bot' as const };
+  const copilot = { login: 'copilot-pull-request-reviewer', type: 'Bot' as const };
+  answering(
+    feedbackAnswers({
+      reviews: [
+        { id: 1, by: STRANGER, state: 'CHANGES_REQUESTED', body: 'outsider-review' },
+        { id: 2, by: bot, body: 'bot-review' },
+      ],
+      inline: [
+        { id: 101, by: COLLEAGUE, body: 'trusted-thread' },
+        { id: 102, by: bot, body: 'bot-reply', replyTo: 101 },
+        { id: 201, by: STRANGER, body: 'outsider-thread' },
+        { id: 301, by: copilot, body: 'copilot-thread' },
+        { id: 401, by: STRANGER, body: 'outsider-opener' },
+        { id: 402, by: COLLEAGUE, body: 'trusted-reply', replyTo: 401 },
+        { id: 501, by: COLLEAGUE, body: 'remark-the-outsider-answered' },
+        { id: 502, by: STRANGER, body: 'outsider-reply', replyTo: 501 },
+      ],
+      comments: [
+        { id: 900, by: STRANGER, body: 'outsider-comment' },
+        { id: 901, by: bot, body: 'bot-comment' },
+        { id: 902, by: COLLEAGUE, body: 'trusted-comment', at: '2026-12-20T12:00:00Z' },
+        { id: 903, by: VIEWER, body: 'own-comment', at: '2026-12-20T11:00:00Z' },
+      ],
+    }),
+  );
+  const whole = await run(['pr', 'feedback', '12', '--out', 'whole.md'], repo);
+  expect(whole.code, whole.out + whole.err).toBe(0);
+  const all = readFileSync(outFile(repo, 'whole.md'), 'utf8');
+
+  const r = await run(['pr', 'feedback', '12', '--out', 'f.md', '--unasked'], repo);
+
+  expect([r.code, r.err]).toEqual([0, '']);
+  const file = readFileSync(outFile(repo), 'utf8');
+  for (const text of ['trusted-thread', 'copilot-thread', 'trusted-reply', 'trusted-comment', 'own-comment']) expect(file, text).toContain(`> ${text}\n`);
+  for (const text of ['outsider-', 'bot-review', 'bot-reply', 'bot-comment', 'passer-by', 'coderabbitai', 'remark-the-outsider-answered']) expect(file, text).not.toContain(text);
+  // control: the same read without the option holds them
+  for (const text of ['outsider-review', 'outsider-thread', 'outsider-opener', 'outsider-reply', 'bot-comment']) expect(all, text).toContain(text);
+
+  expect(file).toContain(
+    [
+      '## Not for this run',
+      '',
+      '- 4 items from people outside the repository',
+      '- 2 items from bots other than Copilot',
+      '- 2 comments from outside the repository or from other bots, inside the items above',
+      '',
+    ].join('\n'),
+  );
+  // a reply cites the key, which marks the whole text of an item, so leaving a comment out changes no key
+  const keys = (text: string): string[] => text.split('\n').filter((l) => l.startsWith('key: '));
+  expect(keys(file)).toHaveLength(5);
+  expect(keys(all)).toEqual(expect.arrayContaining(keys(file)));
+
+  expect(r.out).toContain('items: 4 unhandled, 1 handled\nnot for this run: 4 items from people outside the repository, 2 items from bots other than Copilot\n');
+  for (const text of ['outsider-', 'bot-', 'trusted-']) expect(r.out).not.toContain(text);
+}, 120_000);
+
+it('risk:security a run nobody typed on feedback of others alone says there is no item for it', async () => {
+  const repo = githubRepo(dirs);
+  answering(feedbackAnswers({ comments: [{ id: 900, by: STRANGER, body: 'outsider-comment' }] }));
+
+  const r = await run(['pr', 'feedback', '12', '--out', 'f.md', '--unasked'], repo);
+
+  expect([r.code, r.err]).toEqual([0, '']);
+  const file = readFileSync(outFile(repo), 'utf8');
+  expect(file).toContain('No item for this run.');
+  expect(file).toContain('- 1 item from people outside the repository\n');
+  expect(file).not.toContain('outsider-comment');
+  expect(r.out).toContain('items: none\n');
+}, 120_000);

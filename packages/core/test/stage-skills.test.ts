@@ -1585,18 +1585,18 @@ it('risk:regression accord-resolve-pr is the comments procedure as its own comma
   }
   const skill = get('.claude/skills/accord-resolve-pr/SKILL.md');
   expect(skill.length, 'accord-resolve-pr/SKILL.md is missing').toBeGreaterThan(0);
-  // step 6 stands in its own file, so the procedure is the two read in order
-  const c = skill + ' ' + get('.claude/skills/accord-resolve-pr/reply.md');
+  // step 6 and the end of step 5 stand in their own files, so the procedure is the three read together
+  const c = skill + ' ' + get('.claude/skills/accord-resolve-pr/reply.md') + ' ' + get('.claude/skills/accord-resolve-pr/fix.md');
   const parts = [
     "`/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing",
     'Given a number or a link',
     'the fix commits reach the pull request when verify pushes the branch again',
-    'open and not merged', 'lane M from verify on, lane S from its step 6', 'Never read a pull request\'s comments unasked',
+    'open and not merged', 'lanes M, L, P from verify on, S from review, and a slice pull request at any stage', 'Read comments only on a typed command or accord\'s start line for that pull request',
     "Take each review thread, each top-level comment and each review's summary as one comment, a reply inside a thread being part of that thread, by a person whoever it is, the owner included",
     'it marks each comment holds, does not hold, or unclear, with evidence',
     'a failed check follows `./failure.md` instead',
     'Only once steps 3 and 4 are clear: a comment that holds and reports a failure in the work follows `./failure.md` from its step 1, through `accord-debug`, in lane M only; in lane S it is fixed as the lane S steps say, a bug getting a failing test first, then the fix and another review round. Classify each other comment that holds',
-    "the ticket whose `branch` in `accord status --json` is the pull request's branch (`gh pr view <link> --json headRefName`)",
+    "the ticket whose `branch` in `accord status --json` is the pull request's branch (`gh api repos/{owner}/{repo}/pulls/<n> --jq .head.ref`; a link names its own owner and repository)",
     'goes under `## Corrections` only when it changes the intent or a criterion and the owner confirms it',
     'draft a question to its author for its thread, show those drafts to the owner and post them only after the owner\'s yes',
     'Fix no comment until every unclear comment is answered, in its thread by its author or in the chat by the owner',
@@ -1632,7 +1632,8 @@ it('risk:complex-branching PR feedback routes to its command (D-02)', () => {
   }
   for (const f of all.filter((s) => /(^|\/)skills\/accord\/SKILL\.md$/.test(s.path))) {
     expect(f.text, f.path).not.toContain('comments.md');
-    expect(f.text, f.path).not.toContain('accord-resolve-pr');
+    // a request for feedback is routed by route.md alone; the one name here is for accord's own start line, which is no request and comes before any route
+    expect(f.text.replace('comes before any other route, through `accord-resolve-pr`', ''), f.path).not.toContain('accord-resolve-pr');
   }
   for (const f of all.filter((s) => /(^|\/)skills\/accord\/(?!comments\.md$)[^/]+\.md$/.test(s.path))) expect(f.text, f.path).not.toContain('./comments.md');
   expect(all.filter((f) => f.path.endsWith('/accord/comments.md')).map((f) => f.path)).toEqual([]);

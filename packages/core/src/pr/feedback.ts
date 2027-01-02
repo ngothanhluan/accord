@@ -105,13 +105,13 @@ const time = (at: string): number => {
 /** Oldest first, by id where two times are equal or cannot be read, so the same read always lists the same way. */
 const byTime = (a: { at: string; id: number }, b: { at: string; id: number }): number => (time(a.at) === time(b.at) ? a.id - b.id : time(a.at) < time(b.at) ? -1 : 1);
 
-const noteOf = (raw: RawNote, viewer: string): FeedbackNote => ({ id: raw.id, who: whoOf(raw.author, viewer), login: shownLogin(raw.author?.login), at: raw.at, body: raw.body });
+const noteOf = (raw: RawNote, viewer: string, also: readonly string[]): FeedbackNote => ({ id: raw.id, who: whoOf(raw.author, viewer, also), login: shownLogin(raw.author?.login), at: raw.at, body: raw.body });
 
 /**
  * The inline comments grouped into threads. A thread's state is found by any of its comments: when the comment that opened a thread was deleted, GitHub still names its id in the replies and gives the first
- * comment left as the thread's first. A thread with no state read is listed as open, which asks for a look and hides nothing.
+ * comment left as the thread's first. A thread with no state read is listed as unknown and judged by its newest comment, which hides nothing.
  */
-function threadsOf(raw: RawFeedback, viewer: string): FeedbackThread[] {
+function threadsOf(raw: RawFeedback, viewer: string, also: readonly string[]): FeedbackThread[] {
   const states = new Map(raw.threads.map((t) => [t.first, t]));
   const grouped = new Map<number, RawInline[]>();
   for (const c of raw.inline) {
@@ -120,13 +120,13 @@ function threadsOf(raw: RawFeedback, viewer: string): FeedbackThread[] {
   }
   const threads = [...grouped.values()].map((comments): FeedbackThread => {
     const sorted = [...comments].sort(byTime);
-    const notes = sorted.map((c) => noteOf(c, viewer));
+    const notes = sorted.map((c) => noteOf(c, viewer, also));
     const state = notes.map((n) => states.get(n.id)).find((s) => s !== undefined);
     const opener = notes[0];
     const by = decidingComment(notes, opener, false);
     const isResolved = state?.resolved ?? false;
     const isOutdated = state?.outdated ?? false;
-    const item: PrItem = { kind: 'thread', ref: `discussion_r${opener.id}`, last: notes[notes.length - 1].id, who: by.who, login: by.login, at: by.at, resolved: isResolved, outdated: isOutdated };
+    const item: PrItem = { kind: 'thread', ref: `discussion_r${opener.id}`, last: notes[notes.length - 1].id, who: by.who, login: by.login, at: by.at, ...(state === undefined ? { resolved: 'unknown' as const } : { resolved: isResolved, outdated: isOutdated }) };
     const { path, line } = sorted[0];
     return { item, ...(state === undefined ? {} : { id: state.id }), isResolved, isOutdated, viewerCanResolve: state?.canResolve ?? false, path, ...(line === undefined ? {} : { line }), notes };
   });
@@ -134,28 +134,28 @@ function threadsOf(raw: RawFeedback, viewer: string): FeedbackThread[] {
   return threads.sort((a, b) => byTime(a.notes[0], b.notes[0]));
 }
 
-function reviewOf(raw: RawReview, viewer: string): FeedbackReview {
-  const note = noteOf(raw, viewer);
+function reviewOf(raw: RawReview, viewer: string, also: readonly string[]): FeedbackReview {
+  const note = noteOf(raw, viewer, also);
   const item: PrItem = { kind: 'review', ref: `pullrequestreview-${note.id}`, last: note.id, who: note.who, login: note.login, at: note.at, state: raw.state, hasText: note.body.trim() !== '' };
   return { item, state: raw.state, note };
 }
 
-function commentOf(raw: RawNote, viewer: string): FeedbackComment {
-  const note = noteOf(raw, viewer);
+function commentOf(raw: RawNote, viewer: string, also: readonly string[]): FeedbackComment {
+  const note = noteOf(raw, viewer, also);
   return { item: { kind: 'comment', ref: `issuecomment-${note.id}`, last: note.id, who: note.who, login: note.login, at: note.at }, note };
 }
 
-/** The feedback of one read as `viewer`, the login `gh` acts as, sees it. A review that is not yet submitted is on no pull request for anybody but its author, and is left out. */
-export function feedbackOf(raw: RawFeedback, viewer: string): PrFeedback {
+/** The feedback of one read as `viewer`, the login `gh` acts as, sees it, with `also` as `whoOf` reads it. A review that is not yet submitted is on no pull request for anybody but its author, and is left out. */
+export function feedbackOf(raw: RawFeedback, viewer: string, also: readonly string[] = []): PrFeedback {
   const { repo, number, head, state } = raw;
   return {
     repo,
     number,
     head,
     state,
-    threads: threadsOf(raw, viewer),
-    reviews: raw.reviews.filter((r) => r.state !== 'PENDING').map((r) => reviewOf(r, viewer)),
-    comments: raw.comments.map((c) => commentOf(c, viewer)),
+    threads: threadsOf(raw, viewer, also),
+    reviews: raw.reviews.filter((r) => r.state !== 'PENDING').map((r) => reviewOf(r, viewer, also)),
+    comments: raw.comments.map((c) => commentOf(c, viewer, also)),
   };
 }
 
@@ -189,7 +189,8 @@ interface Entry {
   at?: string;
 }
 
-const threadState = (t: FeedbackThread): 'open' | 'resolved' | 'outdated' => (t.isResolved ? 'resolved' : t.isOutdated ? 'outdated' : 'open');
+// a thread GitHub gave no state for has no id, and is said to be neither open nor resolved
+const threadState = (t: FeedbackThread): 'unknown' | 'open' | 'resolved' | 'outdated' => (t.id === undefined ? 'unknown' : t.isResolved ? 'resolved' : t.isOutdated ? 'outdated' : 'open');
 
 /** Every item of the file, in the order GitHub's times give. */
 function entriesOf(feedback: PrFeedback): Entry[] {
@@ -238,23 +239,59 @@ export function itemMark(notes: readonly Pick<FeedbackNote, 'id' | 'body'>[]): s
   return fnv1a64(JSON.stringify(notes.map((n) => [n.id, n.body]))).slice('fnv1a64:'.length);
 }
 
+/** Whether the text of an account goes into the file. A run that somebody typed takes every account; one that nobody typed asks for each. */
+export type Allows = (who: Who) => boolean;
+
+const counted = (n: number, one: string, many: string): string[] => (n === 0 ? [] : [`${n} ${n === 1 ? one : many}`]);
+
+/**
+ * What a file for such a run leaves out, as counts in words and never a word or a login of it: the items of people outside the repository and of other bots, and the comments of either inside the items it keeps.
+ * A part with nothing in it is not named.
+ */
+export function leftOutOf(feedback: PrFeedback, allows: Allows): { items: string[]; comments: string[] } {
+  const entries = entriesOf(feedback);
+  const out = entries.filter((e) => !allows(e.item.who));
+  const bots = out.filter((e) => e.item.who === 'bot').length;
+  const comments = entries.filter((e) => allows(e.item.who)).reduce((n, e) => n + e.notes.filter((note) => !allows(note.who)).length, 0);
+  return {
+    items: [
+      ...counted(out.length - bots, 'item from people outside the repository', 'items from people outside the repository'),
+      ...counted(bots, 'item from a bot other than Copilot', 'items from bots other than Copilot'),
+    ],
+    comments: counted(comments, 'comment from outside the repository or from another bot, inside the items above', 'comments from outside the repository or from other bots, inside the items above'),
+  };
+}
+
+function notForThisRun(feedback: PrFeedback, allows: Allows): string[] {
+  const { items, comments } = leftOutOf(feedback, allows);
+  const lines = [...items, ...comments].map((part) => `- ${part}`);
+  return lines.length === 0 ? [] : ['', '## Not for this run', '', ...lines];
+}
+
 /** The items that still wait: the unhandled ones but those whose draft the owner rejected, at the comment that draft was judged on. */
 export const awaiting = (items: readonly PrItem[], dismissed: readonly string[] = []): PrItem[] => apartFromHeld(unhandledItems(items), [], dismissed).open;
 
 /**
  * The file: a title, the line that says its text is data, then one block for each item. `key:` names an item together with its newest comment and the mark of its texts, so an answer to a thread that moved on, or to an
- * item edited since, can be told from one to the item as it was read. The links are built from the checked repository, number and ref. An item of `dismissed`, whose draft the owner rejected, stands as handled, so that no later run drafts it again.
+ * item edited since, can be told from one to the item as it was read. The links are built from the checked repository, number and ref. With `allows`, an item it refuses is left out and so is a refused comment inside a
+ * kept one; the mark still covers every comment, so a key is the same in both files. An item of `dismissed`, whose draft the owner rejected, stands as handled, so that no later run drafts it again.
  */
-export function feedbackFile(feedback: PrFeedback, dismissed: readonly string[] = []): string {
+export function feedbackFile(feedback: PrFeedback, allows?: Allows, dismissed: readonly string[] = []): string {
   const waiting = new Set(awaiting(feedbackItems(feedback), dismissed));
   const out = [`# Feedback on ${feedback.repo}#${feedback.number} at ${feedback.head}`, '', DATA];
-  const entries = entriesOf(feedback);
-  if (entries.length === 0) out.push('', 'No feedback: no review with text, no thread and no comment.');
+  const all = entriesOf(feedback);
+  const entries = allows === undefined ? all : all.filter((e) => allows(e.item.who));
+  if (entries.length === 0) out.push('', all.length === 0 ? 'No feedback: no review with text, no thread and no comment.' : 'No item for this run.');
   entries.forEach(({ item, state, notes, at }, k) => {
     out.push('', `## item ${k + 1}: ${item.ref} (${item.kind}, ${state}, ${item.who}, ${waiting.has(item) ? 'unhandled' : 'handled'})`);
     out.push(`key: ${item.ref}:${item.last}:${itemMark(notes)}`, `link: https://github.com/${feedback.repo}/pull/${feedback.number}#${item.ref}`);
     if (at !== undefined) out.push(`at: ${at}`);
-    for (const note of notes) out.push('', `${note.login === '' ? '(deleted account)' : note.login}, ${visible(note.at)}:`, ...quoted(note.body));
+    for (const note of notes) {
+      // the line is not quoted, so no body can write it
+      if (allows !== undefined && !allows(note.who)) out.push('', '(a comment of an account that may not drive this run is left out)');
+      else out.push('', `${note.login === '' ? '(deleted account)' : note.login}, ${visible(note.at)}:`, ...quoted(note.body));
+    }
   });
+  if (allows !== undefined) out.push(...notForThisRun(feedback, allows));
   return out.join('\n') + '\n';
 }

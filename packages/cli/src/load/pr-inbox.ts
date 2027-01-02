@@ -1,8 +1,10 @@
 // The one read that finds the pull requests waiting for the person: a single GraphQL query through `gh`, turned into the structure core judges. No rule reads the raw answer. Every field is checked, and an answer of any
-// other shape is a failed read: half a list is never taken for a quiet one.
+// other shape is a failed read: half a list is never taken for a quiet one. Where GitHub refuses GraphQL the same structure is read over REST, in what is left of the same time limit.
 import { decidingComment, PULLS_READ, shownLogin, whoOf } from '@accord-dev/accord-core';
 import type { InboxPull, InboxRead, PrItem } from '@accord-dev/accord-core';
-import { ghFirstLine, ghRun } from './gh.js';
+import { ghFirstLine, ghRun, graphqlRefused } from './gh.js';
+import { readInboxRest } from './pr-inbox-rest.js';
+import type { Claimed, Untold } from './pr-inbox-rest.js';
 
 // Page sizes. A list that is longer than its page is marked as cut, so its count is never printed as complete. Threads, reviews and comments are read from the newest end, which is where what still waits stands.
 const THREADS = 50;
@@ -143,18 +145,25 @@ function readOf(answer: string, placeOf: PlaceOf): InboxRead {
 
 /**
  * The pull requests of `repos` (this repository first; one named twice is asked for once, as the first) that the person wrote, with their feedback, and those that ask for their review: one `gh` call, not retried, bounded by `limitMs`. Undefined
- * with no call when `repos` is empty; `failed` holds the first line of why, and `missing` is true when `gh` is not installed.
+ * with no call when `repos` is empty; `failed` holds the first line of why, and `missing` is true when `gh` is not installed. Only a refusal of GraphQL itself leads to REST reads; `claimed` stands for "own" there
+ * when GitHub names no account, and `untold` says what could then not be told.
  */
-export function readInbox(root: string, env: NodeJS.ProcessEnv, opts: { repos: readonly InboxRepo[]; limitMs: number }): { read: InboxRead } | { failed: string; missing: boolean } | undefined {
+export function readInbox(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  opts: { repos: readonly InboxRepo[]; limitMs: number; claimed?: Claimed },
+): { read: InboxRead; untold?: Untold } | { failed: string; missing: boolean } | undefined {
   if (opts.repos.length === 0) return undefined;
   const repos = new Map<string, InboxRepo>();
   for (const r of opts.repos) if (!repos.has(r.slug.toLowerCase())) repos.set(r.slug.toLowerCase(), r);
   const where = [...repos.values()].map((r) => `repo:${r.slug}`).join(' ');
   // `-f` sends each value as it stands; `-F` would convert types and read `@file`
   const args = ['api', 'graphql', '-f', `mine=${where} is:pr is:open author:@me`, '-f', `asked=${where} is:pr is:open review-requested:@me`, '-f', `query=${QUERY}`, '--jq', JQ];
+  const deadline = Date.now() + opts.limitMs;
   try {
     return { read: readOf(ghRun(root, args, env, undefined, opts.limitMs), placeIn(repos)) };
   } catch (e) {
+    if (graphqlRefused(e)) return readInboxRest(root, env, { repos: [...repos.values()], deadline, claimed: opts.claimed });
     return { failed: ghFirstLine(e), missing: (e as { code?: unknown }).code === 'ENOENT' };
   }
 }

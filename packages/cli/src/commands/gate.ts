@@ -23,6 +23,7 @@ import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
 import { linkWarning, withSliceLinkHeld } from '../load/slice-link-held.js';
 import { sliceWarnings, withSliceTouched } from '../load/slice-touched.js';
+import { ciRun } from '../load/proc.js';
 import { gitSliceSize } from '../load/slice-size.js';
 import { withSlopFacts } from '../load/slop-facts.js';
 import { withUntracedFacts } from '../load/untraced-facts.js';
@@ -104,7 +105,7 @@ export function gate(
   const scope = options.slice === undefined ? undefined : sliceOf(ctx, id, options.slice, options.pr);
   // Phase 08.8.1 IN-04: with `CI` set (anything but empty, `0` or `false`) no log is written: nothing in CI reads the file and a read-only workspace printed a stderr line on every run.
   // Phase 08.9.3 Pitfall 9: nor does `gate done` start a git process in another repository's clone.
-  const inCi = ctx.env.CI !== undefined && !['', '0', 'false'].includes(ctx.env.CI);
+  const inCi = ciRun(ctx.env);
   // ST-LN-8 D-02: under commits.trailers forbid the host loads the whole branch's commits; an unborn HEAD spawns no git log.
   // Phase 8.1 D-07: so it does when commits.message is set, whose gate.commit-message reads the same commits.
   const withCommits =

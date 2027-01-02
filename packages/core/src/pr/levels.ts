@@ -7,20 +7,22 @@ import type { Who } from './author.js';
 /** How far `review.post` lets accord post without a yes. */
 export type PostLevel = 'draft' | 'post' | 'auto';
 
-/** The three keys that say what goes out in the owner's name. */
+/** The three keys that say what goes out in the owner's name, and how a session begins when a pull request waits. */
 export interface Posting {
   post: PostLevel;
   resolve: 'on' | 'off';
   attribution: 'on' | 'off';
+  autoStart: 'start' | 'notice' | 'off';
 }
 
-/** The three values with their defaults, and the only reader of the keys. A value the schema would refuse reads as the careful side: draft, no resolving, the attribution line on. */
+/** The four values with their defaults, and the only reader of the keys. A value the schema would refuse reads as the careful side: draft, no resolving, the attribution line on, nothing started. */
 export function postingOf(config: AccordConfig | undefined): Posting {
   const review = config?.review;
   return {
     post: review?.post === 'post' || review?.post === 'auto' ? review.post : 'draft',
     resolve: review?.resolve === 'on' ? 'on' : 'off',
     attribution: review?.attribution === 'off' ? 'off' : 'on',
+    autoStart: review?.auto_start === undefined || review.auto_start === 'start' ? 'start' : review.auto_start === 'off' ? 'off' : 'notice',
   };
 }
 
@@ -165,8 +167,9 @@ export interface ResolveFacts {
 /** Whether a thread is resolved. Nothing waits for a yes here: a thread that is not resolved stays open. The loop's bot is closed after any posted reply, a person only after a proven fix and with `review.resolve` on. */
 export function resolveRule(f: ResolveFacts): Allowed {
   const reasons: string[] = [];
+  // said first: in such a session no thread is ever resolved, whatever else is so
+  if (!f.graphql) reasons.push('threads cannot be resolved without GraphQL');
   if (!f.posted) reasons.push('the reply was not posted');
-  if (!f.graphql) reasons.push('this session cannot resolve a thread, since GitHub does not answer it on GraphQL');
   if (!KINDS.has(f.kind)) reasons.push('accord does not know this kind of reply');
   if (!(f.loopBot && isBot(f.who))) {
     if (f.who !== 'person') reasons.push("outside a loop only a person's thread is resolved");

@@ -18,7 +18,8 @@ export interface PrItem {
   login: string;
   /** When that comment was written. */
   at: string;
-  resolved?: boolean;
+  /** `unknown` where GitHub did not say, as in a session it refuses GraphQL: such a thread is judged by its newest comment alone. */
+  resolved?: boolean | 'unknown';
   outdated?: boolean;
   state?: string;
   hasText?: boolean;
@@ -48,6 +49,9 @@ export interface InboxRead {
   asked: Pick<InboxPull, 'number' | 'repo' | 'link'>[];
   mineCut: boolean;
   askedCut: boolean;
+  /** The own pull requests whose feedback was not read, and the declared repositories that were not listed: a read that stops at its time limit names them, as does one a declared repository refuses. */
+  unread?: Pick<InboxPull, 'number' | 'repo' | 'link'>[];
+  unreadRepos?: string[];
 }
 
 /** What the repository knows of a pull request's head branch: its ticket, the slice of it, and the ticket's lane and stage. `held` are the keys of each reply that waits for the owner's yes on it, `dismissed` the keys of the items whose draft the owner rejected. */
@@ -151,6 +155,14 @@ const byPlace = (a: Place, b: Place): number => {
   return x === y ? a.number - b.number : x < y ? -1 : 1;
 };
 
+/** One line for what a read left out, undefined when it left out nothing. */
+function unreadLine({ unread = [], unreadRepos = [] }: InboxRead): string | undefined {
+  const names = [...[...unread].sort(byPlace).map(named), ...unreadRepos.map((name) => `repository ${name}`)];
+  if (names.length === 0) return undefined;
+  const more = names.length - PULLS_READ;
+  return `not read: ${names.slice(0, PULLS_READ).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
 /** The lines of one read, none when nothing waits: the viewer's own pull requests, then those that ask for a review, each this repository first, then the others by name, then by number, whatever order GitHub listed them in. */
 export function inboxLines(read: InboxRead, facts: (pull: InboxPull) => PullFacts): string[] {
   const lines = [...read.mine]
@@ -159,6 +171,8 @@ export function inboxLines(read: InboxRead, facts: (pull: InboxPull) => PullFact
     .filter((line) => line !== undefined);
   for (const pull of [...read.asked].sort(byPlace)) lines.push(`${named(pull)} asks for your review -> /accord-review-pr ${target(pull)}`);
   if (read.asked.length > 0) lines.push('ask the owner, before any new work, whether to review them now');
+  const left = unreadLine(read);
+  if (left !== undefined) lines.push(left);
   if (read.mineCut || read.askedCut) lines.push(`more pull requests than the ${PULLS_READ} read: gh pr status`);
   return lines;
 }

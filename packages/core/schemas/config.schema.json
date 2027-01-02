@@ -159,6 +159,7 @@
         "post": { "type": "string", "enum": ["draft", "post", "auto"] },
         "resolve": { "$ref": "#/$defs/onOff" },
         "attribution": { "$ref": "#/$defs/onOff" },
+        "auto_start": { "type": "string", "enum": ["start", "notice", "off"] },
         "post_floor": { "type": "string", "enum": ["must", "should", "nice"] },
         "slice_lines": { "type": "string", "pattern": "^[1-9][0-9]{1,4}$" },
         "judge": { "$ref": "#/$defs/onOff" }

@@ -318,16 +318,22 @@ export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
 // One classification of who wrote a piece of pull request feedback, and what of it still waits for an answer.
 export { mayDrive, postingOf, REPLY_KINDS, replyRule, resolveRule, reviewRule } from './pr/levels.js';
 export type { Allowed, FixRecord, PostLevel, Posting, ReplyFacts, ReplyKind, ResolveFacts, ReviewFacts, ReviewFinding } from './pr/levels.js';
-export { answeredBy, emptyWork, formatWork, itemKey, parseWork, REPLY_MAX, withDismissed, withHeld, withListed, withoutHeld, WORK_HELD_MAX, WORK_PULLS_MAX } from './pr/work.js';
+export { answeredBy, draftMark, emptyWork, formatWork, itemKey, parseWork, REPLY_MAX, undismissed, withDismissed, withHeld, withListed, withoutDismissed, withoutHeld, withSelf, withShown, WORK_HELD_MAX, WORK_PULLS_MAX } from './pr/work.js';
 export type { HeldReply, PrWork, PullWork } from './pr/work.js';
+// The held drafts of a session whose machine is thrown away, in the ticket's ledger.
+export { heldFromLedger, heldSection } from './pr/work-ledger.js';
+export type { Dismissed, HeldChange, HeldLedger, LedgerDraft } from './pr/work-ledger.js';
 export { botName, shownLogin, TRUSTED, whoOf } from './pr/author.js';
 export type { Author, Who } from './pr/author.js';
 export { decidingComment, inboxLines, resolvePrWorks, PULLS_READ, unhandledItems } from './pr/inbox.js';
 export type { InboxPull, InboxRead, PrItem, PullFacts } from './pr/inbox.js';
-export { approvalsOf, awaiting, feedbackFile, feedbackItems, feedbackOf, itemMark } from './pr/feedback.js';
+// `startOf` of the slice records holds the plain name here
+export { startLine, startOf as prStartOf } from './pr/start.js';
+export type { NamedWhy, Start, StartFacts } from './pr/start.js';
+export { approvalsOf, awaiting, feedbackFile, feedbackItems, feedbackOf, itemMark, leftOutOf } from './pr/feedback.js';
 export { postable, verdictsOf } from './pr/review-post.js';
 export type { FindingVerdicts } from './pr/review-post.js';
-export type { FeedbackComment, FeedbackNote, FeedbackReview, FeedbackThread, Reviewer, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from './pr/feedback.js';
+export type { Allows, FeedbackComment, FeedbackNote, FeedbackReview, FeedbackThread, Reviewer, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from './pr/feedback.js';
 export { baseMovable, checkName, GH_COMMIT_CAP, headCommitDate, newestCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';
 export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';

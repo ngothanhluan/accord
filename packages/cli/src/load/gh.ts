@@ -60,6 +60,18 @@ export function ghFirstLine(err: unknown): string {
   return (line === '' ? 'gh failed' : line).slice(0, 200);
 }
 
+/** What a failed `gh` wrote to stderr, as it stands; empty for a call that wrote nothing. */
+const stderrOf = (err: unknown): string => String((err as { stderr?: unknown }).stderr ?? '');
+
+/** True when GitHub answered 403: the account or a proxy may not ask this. */
+export const forbidden = (err: unknown): boolean => /\b403\b/.test(stderrOf(err));
+
+/**
+ * True when GitHub refused GraphQL as such, as a Claude Code cloud session is answered: a 403 that says GraphQL is not available. A missing permission and a logged-out `gh` say something else and stay failed calls,
+ * so that a part REST can read is never shown as the whole.
+ */
+export const graphqlRefused = (err: unknown): boolean => forbidden(err) && /GraphQL\b.*\bnot available\b/.test(stderrOf(err));
+
 /**
  * The `<owner>/<repo>` `gh` is aimed at for the declared repository `name` (Ruling R17): `ghRepoOf` of `repos.<name>.remote`, or undefined when `name` is not declared or its remote is not a github.com one.
  */

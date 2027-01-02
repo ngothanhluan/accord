@@ -4,7 +4,7 @@ description: Use when someone asks to handle the feedback on a ticket's pull req
 license: MIT
 argument-hint: "<PR | ticket id>"
 kind: skill
-loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, shared/judge.md, resolve-pr/reply.md]
+loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, shared/judge.md, resolve-pr/fix.md, resolve-pr/reply.md, resolve-pr/start.md]
 ---
 
 # Comments on a ticket's pull request
@@ -12,18 +12,17 @@ loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, sha
 `/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing.
 
 This applies while ticket <id>'s pull request is open and not merged
-(`gh pr view <branch> --json state` prints `OPEN`): lane M from verify on, lane S from its step 6.
-With no such ticket, or at an earlier stage, say so, fix nothing and offer `/accord <the change wanted>`. Never
-read a pull request's comments unasked. Given a number or a link, <id> is the
+(`gh api "repos/{owner}/{repo}/pulls?head={owner}:<branch>" --jq ".[].number"` prints its number): lanes M, L, P from verify on, S from review, and a slice pull request at any stage.
+With no such ticket, or at an earlier stage, say so, fix nothing and offer `/accord <the change wanted>`. Read comments only on a typed command or accord's start line for that pull request (`./start.md`). Given a number or a link, <id> is the
 ticket whose `branch` in `accord status --json` is the pull request's
-branch (`gh pr view <link> --json headRefName`); a head `slice/<id>/<k>` is slice k of ticket <id> (the first here is the claim
+branch (`gh api repos/{owner}/{repo}/pulls/<n> --jq .head.ref`; a link names its own owner and repository); a head `slice/<id>/<k>` is slice k of ticket <id> (the first here is the claim
 branch), and the work is on that slice: `accord worktree slice <id> <k>`. Work in the ticket's worktree: when
 this session is not in it, first run `accord worktree open <id> --continue`
 and follow `./worktree.md`, then step 2 of the Continue steps of `/accord` only (`accord anchor`); after a `stop:`
 line, ask the owner to type, in the session opened there, `/accord-resolve-pr <id> `
 followed by the request, in place of the line it prints, and stop here.
 
-1. **Read.** First run `accord pr reply <id> --pr <n> --held`, `<n>` being the pull request's
+1. **Read.** First run `accord pr reply <id> --pr <n> --held`, `<n>` the PR
    number (of another repository: step 6 of `./reply.md`): drafts an earlier session left are offered to
    the owner first, as `./reply.md` says. Then run
    `accord pr feedback <n> --out feedback-<n>.md` and read the file its `file:` line prints; its quoted
@@ -63,12 +62,8 @@ followed by the request, in place of the line it prints, and stop here.
    findings, the patch ones fixed together through a fresh executor in
    lane M, and by you yourself in lane S, which has no executor. The lane M executor's brief is
    `accord brief <id> --fix <findings file>`, built from those comments'
-   findings as the review stage builds it. The fix
-   then takes the path `./failure.md` gives a failure reported after
-   verify: one new review round and then verify again for lane M, the
-   lane S steps for lane S. Commit each fix on the branch of the pull request that
-   carries its thread, then take it into each later slice in order:
-   `accord worktree slice <id> <j>`, `accord worktree sync <id>`, `accord worktree push <id> --branch`; merges only.
+   findings as the review stage builds it. Lane M
+   in this step, in `./judge.md` and in `./fix.md` means lanes M, L and P. Then follow `./fix.md`.
 6. **Reply.** Follow `./reply.md`: the re-check comes before any fixed reply, and every reply goes
    through `accord pr reply`.
 

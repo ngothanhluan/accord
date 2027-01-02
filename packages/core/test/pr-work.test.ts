@@ -1,6 +1,6 @@
 // The work record of pull requests (pr/work.ts): what a file may hold, what a new draft replaces and what the bounds drop. The file's text goes out in the owner's name after a yes, so every field is checked.
 import { describe, expect, it } from 'vitest';
-import { answeredBy, emptyWork, formatWork, itemKey, parseWork, withDismissed, withHeld, withListed, withoutHeld, WORK_HELD_MAX, WORK_PULLS_MAX } from '../src/index.js';
+import { answeredBy, emptyWork, formatWork, itemKey, parseWork, withDismissed, withHeld, withListed, withoutHeld, withSelf, WORK_HELD_MAX, WORK_PULLS_MAX } from '../src/index.js';
 import type { HeldReply, PrWork } from '../src/index.js';
 
 const draft = (keys: string[], over: Partial<HeldReply> = {}): HeldReply => ({ keys, kind: 'declined', body: 'no', at: '2027-01-01T10:00:00.000Z', ...over });
@@ -41,6 +41,16 @@ it('risk:data-loss no text makes the reader throw, and what it drops is told, so
   // a field it does not know is dropped and costs no draft
   const extra = parseWork(JSON.stringify({ version: 1, more: 1, pulls: { [PULL]: { ticket: 'T-1', at: good.at, loop: {}, held: [{ ...good, note: 'x' }] } } }));
   expect(extra).toEqual({ work: { version: 1, pulls: { [PULL]: { ticket: 'T-1', at: good.at, held: [good] } } }, whole: true });
+});
+
+it('risk:data-loss the accounts that posted a reply stay through every change of the drafts, and only a login is kept', () => {
+  const noted = withSelf(withSelf(one(emptyWork(), [A], 'first'), 'claude[bot]'), 'claude[bot]');
+  const after = withoutHeld(withListed(one(noted, [B], 'second'), PULL, '2027-01-01T10:00:00.000Z'), PULL, () => true);
+  expect(after).toEqual({ version: 1, pulls: {}, selves: ['claude[bot]'] });
+  expect(parseWork(formatWork(after))).toEqual({ work: after, whole: true });
+  expect(withSelf(after, 'two words\n## item')).toEqual(after);
+  expect(['a', 'b', 'c', 'd', 'e', 'f'].reduce(withSelf, emptyWork()).selves).toEqual(['b', 'c', 'd', 'e', 'f']);
+  expect(parseWork('{"version":1,"pulls":{},"selves":["ok",7,"no no"]}')).toEqual({ work: { version: 1, pulls: {}, selves: ['ok'] }, whole: true });
 });
 
 describe('what a new draft replaces', () => {

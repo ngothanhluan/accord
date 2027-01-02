@@ -23,6 +23,7 @@
   { "key": "review.post", "since": "0.21.0", "default": "draft: every review and every reply to pull request feedback waits for the owner's yes; post also sends the review findings a fresh judge confirmed, auto also the fixed reply on an own pull request" },
   { "key": "review.resolve", "since": "0.41.0", "default": "off: accord resolves no person's review thread; on resolves one after a posted fixed reply that cites the commit" },
   { "key": "review.attribution", "since": "0.41.0", "default": "on: a comment posted without the owner having seen its text carries a Drafted by accord line" },
+  { "key": "review.auto_start", "since": "0.41.0", "default": "start: a Claude Code session handles one own pull request that waits in its first turn; notice names the pull requests and starts none, as does start where CI is set outside a Claude Code cloud session; off reads nothing from GitHub at a session start or /accord and so names none, one waiting for your review included" },
   { "key": "progress.push", "since": "0.21.0", "default": "off: no progress is pushed before verify; auto: to refs/accord/<id> only on a host a recorded test proved, none yet; ref: on any host" },
   { "key": "review.slice_lines", "since": "0.21.0", "default": "1000 lines added plus deleted per slice, counting code, tests, docs and skills" },
   { "key": "repos", "since": "0.22.0", "default": "none: a ticket changes only this repository; repos.<name> declares another one by its remote URL and its test commands" },

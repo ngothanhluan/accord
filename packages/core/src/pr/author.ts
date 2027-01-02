@@ -27,10 +27,14 @@ export interface Author {
 /** `self` is the login `gh` acts as; `copilot` its review bot; `bot` any other bot; `person` an owner, member or collaborator; `outsider` everybody else. */
 export type Who = 'self' | 'copilot' | 'bot' | 'person' | 'outsider';
 
-/** The class of an author as `viewer` sees it. A deleted account (null) is an outsider. A bot is told by its account type, never by its name, so a person's account named like a bot stays a person's. */
-export function whoOf(author: Author | null, viewer: string): Who {
+/**
+ * The class of an author as `viewer` sees it. A deleted account (null) is an outsider. A bot is told by its account type, never by its name, so a person's account named like a bot stays a person's. `also` are
+ * further logins of the viewer's own side, as a reply of theirs was posted under.
+ */
+export function whoOf(author: Author | null, viewer: string, also: readonly string[] = []): Who {
   if (author === null) return 'outsider';
-  if (viewer !== '' && author.login.toLowerCase() === viewer.toLowerCase()) return 'self';
+  const login = author.login.toLowerCase();
+  if ([viewer, ...also].some((own) => own !== '' && own.toLowerCase() === login)) return 'self';
   if (author.bot) return botName(author.login) === 'copilot' ? 'copilot' : 'bot';
   return TRUSTED.has(author.association) ? 'person' : 'outsider';
 }

@@ -109,7 +109,7 @@ it('risk:regression README section 7 lists the repository commands and the cli R
   ] as const) {
     for (const start of NEW_ROWS) if (row(text, start) === '') bad.push(`${name} has no row ${start}`);
     for (const [start, words] of [
-      ['| `accord pr wait <id>` |', ['pr-wait: released slice <k>', 'another repository']],
+      ['| `accord pr wait <id> [--bot <name> [--pr <n>]]` |', ['pr-wait: released slice <k>', 'another repository']],
       ['| `accord worktree clean` |', ['another repository']],
     ] as const) {
       const text2 = row(text, start);

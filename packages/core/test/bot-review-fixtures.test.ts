@@ -66,10 +66,10 @@ describe('the recorded answers of a bot review', () => {
     for (const reply of rows('comments').filter((c) => 'in_reply_to_id' in c)) expect(roots).toContain(reply.in_reply_to_id);
   });
 
-  it('risk:cost a refused level names its reason and the levels GitHub would take', () => {
+  it('risk:cost a refused level, as GitHub answered it, lists adaptive beside the three priced levels', () => {
     const refused = read('request-422-level');
     const body = refused.body as { failure_reason: string; message: string };
-    expect([refused.status, body.failure_reason]).toEqual([422, 'INVALID_REVIEW_EFFORT']);
-    expect(body.message.match(/\b(lite|balanced|max)\b/g)).toEqual(['lite', 'balanced', 'max']);
+    expect([refused.source, refused.status, body.failure_reason]).toEqual(['live', 422, 'INVALID_REVIEW_EFFORT']);
+    expect(body.message.match(/\b(adaptive|lite|balanced|max)\b/g)).toEqual(['adaptive', 'lite', 'balanced', 'max']);
   });
 });

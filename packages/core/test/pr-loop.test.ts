@@ -1,7 +1,8 @@
 // The rules of a bot review loop (pr/loop.ts): whether one more round may open, at which level it is asked, what is sent when GitHub refuses the level, and whose yes counts. Each request is a paid review, so the
 // tables hold every case in which one must not go out.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { levelFor, levelInstead, loopYes, nextBotRound } from '../src/index.js';
+import { countedLoop, levelFor, levelInstead, levelsIn, loopYes, nextBotRound, ranAtMax, sameRounds } from '../src/index.js';
 import type { LoopRound, NextBotRound, PrLoop } from '../src/index.js';
 
 const sha = (n: number): string => n.toString(16).padStart(40, '0');
@@ -71,7 +72,7 @@ describe('whether one more round may open', () => {
 
   it('risk:cost no second request goes out while a round is open for this head, and an open round of an older head is still counted', () => {
     const open: PrLoop = { bot: 'copilot', rounds: [done(1), { head: sha(2), after: 11 }] };
-    expect(refusal(ask(open, { head: sha(2) }))).toEqual([false, `refused: round 2 already waits for the review of ${sha(2).slice(0, 12)}`]);
+    expect(ask(open, { head: sha(2) })).toEqual({ ok: false, ask: false, pending: true, why: `already requested: round 2 waits for the review of ${sha(2).slice(0, 12)}` });
     expect(opened(ask(open, { head: sha(3) })).round).toBe(3);
   });
 
@@ -150,4 +151,41 @@ describe('what is sent when GitHub refuses the level', () => {
       }
     }
   });
+});
+
+describe('the loop two places hold', () => {
+  const open = (rounds: number, over: Partial<PrLoop> = {}): PrLoop => loopOf(rounds, over);
+
+  it('risk:cost the count that allows the least wins: an open loop over a closed one, then more rounds, then more finished ones', () => {
+    const closed = open(5, { closed: true });
+    expect([countedLoop(closed, open(1)), countedLoop(open(1), closed)]).toEqual([open(1), open(1)]);
+    expect([countedLoop(open(2), open(3)), countedLoop(open(3), open(2))]).toEqual([open(3), open(3)]);
+    const waiting: PrLoop = { bot: 'copilot', rounds: [done(1), { head: sha(2), after: 11 }] };
+    expect([countedLoop(waiting, open(2)), countedLoop(open(2), waiting)]).toEqual([open(2), open(2)]);
+    // equal counts: the first, which is the record of this machine
+    const first = open(1, { until: 10 });
+    expect(countedLoop(first, open(1))).toBe(first);
+    expect([countedLoop(undefined, closed), countedLoop(closed, undefined), countedLoop(undefined, undefined)]).toEqual([closed, closed, undefined]);
+  });
+
+  it('risk:cost a round is the same while its head, level and review are, so that only the round that was written is taken back', () => {
+    const loop = open(2);
+    expect(sameRounds(loop, open(2))).toBe(true);
+    for (const other of [undefined, open(1), open(3), { ...loop, bot: 'x' }, { ...loop, rounds: [done(1), { ...done(2), level: 'balanced' as const }] }, { ...loop, rounds: [done(1), { head: sha(2), after: 20, level: 'lite' as const }] }]) {
+      expect(sameRounds(other, loop), JSON.stringify(other)).toBe(false);
+    }
+  });
+});
+
+it('risk:cost a round ran at max when its review says so, or when it asked for max and no review has said otherwise', () => {
+  const ran = (level?: PrLoop['rounds'][number]['level'], used?: string): boolean => ranAtMax({ bot: 'copilot', rounds: [{ head: sha(1), after: 0, ...(level === undefined ? {} : { level }), ...(used === undefined ? {} : { used }) }] });
+  expect([ran('max'), ran('lite', 'max'), ran(undefined, 'max'), ran('max', 'lite'), ran('balanced'), ran()]).toEqual([true, true, true, false, false, false]);
+  expect([ranAtMax(undefined), ranAtMax({ bot: 'copilot', rounds: [], closed: true })]).toEqual([false, false]);
+});
+
+it('risk:cost the levels GitHub lists are read out of its sentence, and a sentence that lists none gives none', () => {
+  const live = (JSON.parse(readFileSync(new URL('fixtures/bot-review/request-422-level.json', import.meta.url), 'utf8')) as { body: { message: string } }).body.message;
+  expect(levelsIn(live)).toEqual(['adaptive', 'lite', 'balanced', 'max']);
+  expect(levelsIn('Available review efforts: Lite, turbo, balanced')).toEqual(['lite', 'balanced']);
+  for (const message of ['', 'The requested review effort is not available.', 'Available review efforts:']) expect(levelsIn(message), message).toEqual([]);
 });

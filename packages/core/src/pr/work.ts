@@ -41,10 +41,12 @@ export interface PullWork {
 }
 
 /**
- * `pulls` is keyed `<owner>/<repo>#<n>`. `selves` are the logins GitHub answered a posted reply with where a session cannot be sure under which account it writes: their comments are the owner's side.
+ * `pulls` is keyed `<owner>/<repo>#<n>`. `selves` are the logins GitHub answered a posted reply with where a session cannot be sure under which account it writes: their comments are the owner's side. `lost` says
+ * that a record before this one could not be read whole, so a pull request with no loop here may have had rounds that are counted nowhere.
  */
 export interface PrWork {
   version: 1;
+  lost?: true;
   pulls: Record<string, PullWork>;
   selves?: string[];
 }
@@ -120,7 +122,7 @@ function declinedItem(value: unknown): DeclinedItem[] {
 }
 
 /** The loop of an entry, or undefined when its count cannot be trusted: one round that does not read takes the loop with it, never the round alone. A yes, or rounds opened by one, count only as they are written. */
-function prLoop(value: unknown): PrLoop | undefined {
+export function prLoop(value: unknown): PrLoop | undefined {
   const o = object(value);
   if (o === undefined || typeof o.bot !== 'string' || !LOGIN.test(o.bot) || !Array.isArray(o.rounds)) return undefined;
   const rounds = o.rounds.map(loopRound);
@@ -162,6 +164,7 @@ export function parseWork(text: string | undefined): { work: PrWork; whole: bool
   // no draft stands in it, so a login that is none is left out and the file stays whole
   const selves = Array.isArray(read?.selves) ? read.selves.filter((s): s is string => typeof s === 'string' && LOGIN.test(s)).slice(-SELVES_MAX) : [];
   if (selves.length > 0) work.selves = selves;
+  if (read?.lost === true) work.lost = true;
   return { work, whole };
 }
 

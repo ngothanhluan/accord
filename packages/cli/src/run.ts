@@ -627,9 +627,12 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   prGroup
     .command('request <id>')
-    .description("open one round of a bot review loop on a ticket's open pull request: for copilot it sends one request for a review, which its owner pays for, at the level of review.bot_effort_first in round 1 and review.bot_effort_later after it; it prints round <k> of <m>: ..., and writes nothing else to GitHub")
+    .description("open one round of a bot review loop on your own open pull request of a ticket: for copilot it sends one request for a review, which is paid, at the level of review.bot_effort_first in round 1 and review.bot_effort_later after it; for another bot the push is the request and nothing is sent; it prints round <k> of <m>: ..., already requested: ..., refused: <why> (exit 1, no round opened), ask the owner: <why> (exit 1) or unavailable: <why> (exit 2); a level GitHub refuses is asked once more, without one or at the cheapest level listed, and said; it writes nothing else to GitHub")
     .requiredOption('--pr <n>', 'the pull request the loop is on')
     .requiredOption('--bot <name>', 'the review bot: copilot, or the account name of another one')
+    .option('--effort <level>', "Copilot's level for this request alone, lite, balanced or max, in place of the key's; type max only when the owner asks for it")
+    .option('--go-on', 'the owner said yes to going on past the rounds review.bot_rounds allows')
+    .option('--head <sha>', 'the commit the review is meant for: refused when it is not the head of the pull request')
     .action((id: string, o: RequestOptions) => {
       setCode(prRequest(preflight(opts), id, o));
     });

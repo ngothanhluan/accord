@@ -43,8 +43,8 @@ export interface PrLoop {
   closed?: true;
 }
 
-/** Round `round` of `of`, to be added to the rounds of `loop`; or why none opens, and `ask` when the owner's yes would change that. */
-export type NextRound = { ok: true; round: number; of: number; loop: PrLoop } | { ok: false; ask: boolean; why: string };
+/** Round `round` of `of`, to be added to the rounds of `loop`; or why none opens, `ask` when the owner's yes would change that, and `pending` when the round for this head is open already. */
+export type NextRound = { ok: true; round: number; of: number; loop: PrLoop } | { ok: false; ask: boolean; pending?: true; why: string };
 
 export interface BotRoundFacts {
   /** The bot asked for, under any spelling. */
@@ -69,7 +69,7 @@ export function nextRound(loop: PrLoop | undefined, { bot, head, cap, goOn }: Bo
   if (!FULL_SHA.test(head)) return no('refused: the head commit of the pull request was not read');
   const rounds = open?.rounds ?? [];
   const last = rounds.length;
-  if (last > 0 && rounds[last - 1].review === undefined && rounds[last - 1].head === head) return no(`refused: round ${last} already waits for the review of ${head.slice(0, 12)}`);
+  if (last > 0 && rounds[last - 1].review === undefined && rounds[last - 1].head === head) return { ...no(`already requested: round ${last} waits for the review of ${head.slice(0, 12)}`), pending: true };
   let finished = last;
   while (finished > 0 && rounds[finished - 1].review === undefined) finished--;
   if (finished > 0 && rounds[finished - 1].head === head) return no(`refused: nothing changed since round ${finished}`);
@@ -80,6 +80,29 @@ export function nextRound(loop: PrLoop | undefined, { bot, head, cap, goOn }: Bo
   if (!goOn) return no(`ask the owner: ${last} of ${of} rounds used`, true);
   of = last + cap;
   return { ok: true, round: last + 1, of, loop: { ...next, until: of } };
+}
+
+const finishedRounds = (loop: PrLoop): number => loop.rounds.filter((r) => r.review !== undefined).length;
+
+/** The loop to count by where two places hold one: the one that allows the least. An open loop goes before a closed one, then more rounds, then more finished ones; with equal counts the first. */
+export function countedLoop(a: PrLoop | undefined, b: PrLoop | undefined): PrLoop | undefined {
+  if (a === undefined || b === undefined) return a ?? b;
+  const more = Number(a.closed !== true) - Number(b.closed !== true) || a.rounds.length - b.rounds.length || finishedRounds(a) - finishedRounds(b);
+  return more < 0 ? b : a;
+}
+
+/** Whether two loops hold the same rounds of the same bot, by what places and ends a round and the level it was asked at. */
+export function sameRounds(a: PrLoop | undefined, b: PrLoop): boolean {
+  return a !== undefined && a.bot === b.bot && a.rounds.length === b.rounds.length && a.rounds.every((r, i) => r.head === b.rounds[i].head && r.after === b.rounds[i].after && r.level === b.rounds[i].level && r.review === b.rounds[i].review);
+}
+
+/** Whether a round of the loop ran at max: as its review says, and without a review's word as it was asked. */
+export const ranAtMax = (loop: PrLoop | undefined): boolean => loop?.rounds.some((r) => (r.used ?? r.level) === 'max') === true;
+
+/** The levels the sentence of a refused request lists, none when it lists none that is known. */
+export function levelsIn(message: string): ReviewLevel[] {
+  const listed = /available review efforts:([^.]*)/i.exec(message)?.[1] ?? '';
+  return listed.split(',').map((word) => word.trim().toLowerCase()).filter((word): word is ReviewLevel => REVIEW_LEVELS.includes(word as ReviewLevel));
 }
 
 /** The level round `round` is asked at: the one typed for this request, else the key's. A key never gives `max` or `adaptive`, whatever it holds. */

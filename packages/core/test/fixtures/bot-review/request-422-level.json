@@ -1,0 +1,9 @@
+{
+  "source": "documentation",
+  "status": 422,
+  "body": {
+    "message": "review_effort is not available here. Available effort levels: lite, balanced, max",
+    "failure_reason": "INVALID_REVIEW_EFFORT",
+    "status": "422"
+  }
+}

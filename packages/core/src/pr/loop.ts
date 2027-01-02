@@ -4,6 +4,7 @@
 
 import { FULL_SHA } from '../model/sha.js';
 import { botName, shownLogin } from './author.js';
+import type { Who } from './author.js';
 import type { ConfigLevel, Posting } from './levels.js';
 
 /** The levels GitHub names. `max` is the dearest, and `adaptive` lets Copilot pick a level up to max, so no key names either. */
@@ -140,3 +141,31 @@ export function levelInstead({ reason, listed, earlierMax, replaced }: RefusalFa
 
 /** Whether the owner's yes of the first round covers the replies of this loop. */
 export const loopYes = (loop: PrLoop | undefined): boolean => loop !== undefined && loop.yes === true && loop.closed !== true;
+
+/**
+ * Whether an item, given by its comments oldest first, is the loop bot's own: the bot opened it, and nobody but it and this account wrote in it. A thread a person takes part in is a conversation with that person,
+ * so nothing of the loop reaches it. A closed loop has no bot.
+ */
+export function loopBotItem(loop: PrLoop | undefined, notes: readonly { who: Who; login: string }[]): boolean {
+  if (loop === undefined || loop.closed === true || notes.length === 0) return false;
+  const name = botName(loop.bot);
+  const its = ({ who, login }: { who: Who; login: string }): boolean => (who === 'copilot' || who === 'bot') && botName(login) === name;
+  return its(notes[0]) && notes.every((note) => note.who === 'self' || its(note));
+}
+
+/** The ref of an item's key: what stands before its first colon. */
+const refOf = (key: string): string => key.split(':', 1)[0];
+
+/** The loop without the declined entries of `refs`. */
+export function withoutDeclined(loop: PrLoop, refs: readonly string[]): PrLoop {
+  const left = (loop.declined ?? []).filter((d) => !refs.includes(refOf(d.key)));
+  const next: PrLoop = { ...loop, declined: left };
+  if (left.length === 0) delete next.declined;
+  return next;
+}
+
+/** The loop with each of `items` as declined; one of an item declined before takes the place of that entry. */
+export function withDeclined(loop: PrLoop, items: readonly DeclinedItem[]): PrLoop {
+  const kept = withoutDeclined(loop, items.map((i) => refOf(i.key))).declined ?? [];
+  return { ...loop, declined: [...kept, ...items] };
+}

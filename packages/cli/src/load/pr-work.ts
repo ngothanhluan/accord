@@ -125,6 +125,13 @@ export function ledgerLoop(root: string, ticket: string, branch: string, pr: num
   return { loop, broken };
 }
 
+/** The loop of pull request `pr` of this repository as it is counted: the record of this clone under `key`, where it is of `ticket`, and the ledger on `branch`. `kept` is the ledger's alone. */
+export function loopOn(root: string, ticket: string, key: string, branch: string, pr: number): { loop: PrLoop | undefined; kept: PrLoop | undefined } {
+  const pull = readWork(root).work.pulls[key];
+  const kept = ledgerLoop(root, ticket, branch, pr).loop;
+  return { loop: countedLoop(pull?.ticket === ticket ? pull.loop : undefined, kept), kept };
+}
+
 /** The loops the ledger of `ticket` holds on any of `branches`, by the number of a pull request of this repository. */
 export function ledgerLoops(root: string, ticket: string, branches: readonly string[]): Map<number, PrLoop> {
   const loops = new Map<number, PrLoop>();

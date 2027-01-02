@@ -359,13 +359,20 @@ it('risk:regression review.slice_lines and review.post are set alone on a fresh 
 
   // the other checks hold: a value outside the pattern or the enum, and a key review does not have
   const bytes = text(repo);
-  for (const args of [['review.slice_lines', '5'], ['review.slice_lines', '100000'], ['review.post', 'auto'], ['review.mode', 'both']]) {
+  for (const args of [['review.slice_lines', '5'], ['review.slice_lines', '100000'], ['review.post', 'always'], ['review.post', ''], ['review.resolve', 'yes'], ['review.attribution', ''], ['review.mode', 'both']]) {
     const bad = await run(['config', 'set', ...args], repo);
     expect(bad.code, args.join(' ')).toBe(2);
     expect(bad.err).toContain('accord/config.yml was not changed');
   }
   expect((await run(['config', 'set', 'review.max_pr_lines', '400'], repo)).code).toBe(2);
   expect(text(repo)).toBe(bytes);
+  // the three levels and the two switches set, each on the same fresh init
+  for (const args of [['review.post', 'auto'], ['review.post', 'post'], ['review.resolve', 'on'], ['review.resolve', 'off'], ['review.attribution', 'off'], ['review.attribution', 'on']]) {
+    const set = await run(['config', 'set', ...args], repo);
+    expect([set.code, set.err], args.join(' ')).toEqual([0, '']);
+    expect((await run(['config', 'get', args[0]], repo)).out.replace(/"/g, ''), args.join(' ')).toBe(args[1] + '\n');
+  }
+  expect((await run(['lint'], repo)).code).toBe(0);
   // review.mode still sets, beside the others
   expect((await run(['config', 'set', 'review.mode', 'outcome'], repo)).code).toBe(0);
   expect((await run(['config', 'get', 'review.mode'], repo)).out).toBe('outcome\n');

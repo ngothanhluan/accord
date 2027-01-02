@@ -87,7 +87,7 @@ it('risk:regression feedback starts the resolve step with replies held for the o
     for (const p of lacks(f.text, [
       '`pr-wait: feedback #<n>: ...`',
       'load `/accord-resolve-pr` for pull request <n>',
-      "Its replies wait for the owner's yes (`review.post` is `draft`)",
+      "Its replies follow `review.post`, and at `draft`, the default, they wait for the owner's yes",
       '`pr-wait: ci-failed #<n>: <names>`',
       'follow `./failure.md` from its step 1',
       '`pr-wait: closed #<n>`',

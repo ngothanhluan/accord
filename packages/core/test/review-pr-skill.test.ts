@@ -74,12 +74,18 @@ it('risk:security only findings at or above review.post_floor are judged, a manu
     expect(step6, copy.path).toContain('the `In /accord-review-pr` section of `./judge.md`');
     expect(step6, copy.path).toContain('No test is run, and each judge is told so');
     const step8 = body.slice(body.indexOf('8. **Post.**'), body.indexOf('## Rules'));
-    expect(step8, copy.path).toContain("Post the findings to the pull request only after the owner's explicit yes");
-    expect(step8, copy.path).toContain('never approve and never request changes');
-    expect(step8, copy.path).toContain('`./post.md`');
-    expect(step8, copy.path).toContain('`headRefOid`');
-    expect(step8, copy.path).toContain('`gh api`');
-    expect(step8, copy.path).toContain('`commit_id`');
+    for (const phrase of [
+      'with `accord pr review`',
+      'what `review.post` allows goes out',
+      "all else only after the owner's explicit yes",
+      'reads the head again',
+      'a comment on the head reviewed',
+      'never approve and never request changes',
+      '`./post.md`',
+      'without the owner naming its number at the yes, one marked needs a manual check',
+    ]) expect(step8, copy.path + ': ' + phrase).toContain(phrase);
+    expect(body, copy.path).toContain("findings are posted only after the owner's yes, or as `review.post` allows.");
+    expect(body, copy.path).not.toContain('gh api');
     expect(body, copy.path).not.toContain('gh pr review');
     const post = beside(copy.path, 'post.md');
     expect(post, copy.path).not.toBe('');
@@ -92,23 +98,29 @@ it('risk:security only findings at or above review.post_floor are judged, a manu
       'judged first',
       'needs a manual check',
       'names its number at the yes',
-      'gh pr view <n> --json headRefOid',
-      'the pull request moved to <new>, reviewed at <old>',
+      '`accord pr review` reads the head again right before it sends',
+      '`held: the pull request moved to <new>, reviewed at <old>`',
       'a closing round on `<old>..<new>`',
       'labelled `reviewed at <old>`',
+      'under the heading of each finding',
+      'send with `--owner-yes`',
     ]) expect(post, copy.path + ' post.md: ' + phrase).toContain(phrase);
     expect(post, copy.path).not.toContain('gh pr review');
   }
 });
 
-it('risk:regression a review is posted with gh api onto the reviewed head, the marker line first, as a comment only (D-07, D-10, D-11)', () => {
+it('risk:regression a review is posted with accord pr review onto the reviewed head, the marker line first, as a comment only (D-07, D-10, D-11)', () => {
   for (const copy of copies) {
     const post = beside(copy.path, 'post.md');
     for (const phrase of [
-      'gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews',
-      '-f commit_id=<reviewed head>',
-      '-f event=COMMENT',
-      '-F "body=@<file>"',
+      '`accord pr review "<url>" --head <reviewed head> --body <file> --verdicts <file>`',
+      'never one read since',
+      '`### Finding <n>`',
+      'From round 2 on',
+      '`ADDRESSED <path>:<line>`',
+      '`NOT ADDRESSED <path>:<line> — <what still fails>`',
+      '`## Earlier findings`',
+      'no heading of level 1 to 3 inside a finding',
       'its first line the `marker:` line',
       'a file outside the working tree',
       'never approve and never request changes',
@@ -119,6 +131,7 @@ it('risk:regression a review is posted with gh api onto the reviewed head, the m
     ]) expect(post, copy.path + ' post.md: ' + phrase).toContain(phrase);
     // the marker is printed by `accord review-rounds`, never written by hand here
     expect(post, copy.path).not.toContain('<!-- ');
+    expect(post, copy.path).not.toContain('gh api');
     expect(post, copy.path).not.toContain('event=APPROVE');
     expect(post, copy.path).not.toContain('REQUEST_CHANGES');
   }
@@ -126,6 +139,33 @@ it('risk:regression a review is posted with gh api onto the reviewed head, the m
   expect(source.startsWith('---\nkind: reference\n---')).toBe(true);
   const skill = readFileSync(new URL('../skills/review-pr/SKILL.md', import.meta.url), 'utf8');
   expect((parse(skill.split('---\n')[1]) as { loads: string[] }).loads).toContain('review-pr/post.md');
+});
+
+it('risk:consent the judges\' replies go into the verdict file as they came, every held line is asked about, a manual check at every level, and --owner-yes follows the answer', () => {
+  for (const copy of copies) {
+    const post = beside(copy.path, 'post.md');
+    for (const phrase of [
+      'nothing goes out without the owner\'s explicit yes unless that level allows it',
+      'at every level of `review.post`',
+      'one review for a round and head',
+      'as they came but for the number',
+      'number its block `item <n>` as its finding',
+      'is not written into it',
+      '`posted: <link>`',
+      '`already posted: <link>`',
+      '`held: <why>`',
+      '`refused: <why>`',
+      '`unavailable:`',
+      'Pass `--owner-yes` only after the owner answered yes in the chat',
+      '`--with <n,...>`',
+      'each security or data-loss finding `./existing.md` keeps',
+      'An answer there that says to post the review is the yes of step 6',
+      '`--with <n,...>` when the body holds a finding that no judge confirmed or that is not `new`',
+    ]) expect(post, copy.path + ' post.md: ' + phrase).toContain(phrase);
+    const send = post.slice(post.indexOf('6. **Send.**'));
+    expect(send.indexOf('--verdicts <file>'), copy.path).toBeGreaterThan(-1);
+    expect(send.indexOf('--verdicts <file>'), copy.path).toBeLessThan(send.indexOf('--owner-yes'));
+  }
 });
 
 it('risk:security a later round reads the earlier reviews through accord review-rounds, shows each counted review and asks before a third round (D-10, D-12, D-14)', () => {

@@ -52,7 +52,9 @@ it('risk:regression one inline comment becomes one quoted item and a count, and 
   expect(r.out).toContain('items: 1 unhandled, 0 handled\n');
   expect(r.out).toContain(`file: ${printed(repo)}\n`);
   const file = readFileSync(outFile(repo), 'utf8');
-  expect(file).toContain(
+  // the key ends in the mark of the comment's text
+  expect(file).toMatch(/^key: discussion_r101:101:[0-9a-f]{16}$/m);
+  expect(file.replace(/^(key: discussion_r101:101):[0-9a-f]{16}$/m, '$1')).toContain(
     [
       `# Feedback on acme/app#12 at ${HEAD}`,
       '',

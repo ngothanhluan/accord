@@ -173,15 +173,16 @@ it('risk:security every gh call of accord pr wait is a read with an argument arr
   }
 });
 
-it('risk:regression the limit is pr.wait_minutes and a value outside 1 to 120 or a review.post other than draft is refused by the schema (D-22, D-32)', async () => {
+it('risk:regression the limit is pr.wait_minutes and a value outside 1 to 120 or a review.post that is no level is refused by the schema (D-22, D-32)', async () => {
   const repo = sandbox();
   for (const [key, value, code] of [
     ['pr.wait_minutes', '121', 2],
     ['pr.wait_minutes', '0', 2],
     ['pr.wait_minutes', '120', 0],
     ['pr.wait_minutes', '1', 0],
-    ['review.post', 'post', 2],
-    ['review.post', 'auto', 2],
+    ['review.post', 'always', 2],
+    ['review.post', 'post', 0],
+    ['review.post', 'auto', 0],
     ['review.post', 'draft', 0],
   ] as const) {
     const r = await run(['config', 'set', key, value], repo);

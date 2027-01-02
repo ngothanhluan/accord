@@ -1555,7 +1555,7 @@
       "file": "packages/core/skills/resolve-pr/SKILL.md",
       "rule": "6. **Reply.** Before a reply says a comment was fixed in a commit, dispatch a fresh `accord-judge` to re-check that comment against the new code, as `./judge.md` says, given `accord related <id> --for judge --out judge-input.md` run again: the reproducing test now passes, or the file and line it cited no longer show the claim. A comment that fails the re-check gets no fixed reply and goes back to step 5. Once every comment is fixed, declined or answered, draft one reply per comment: the commit that fixed it, the reason it was not changed, or the answer it took. A declined reply carries the judge's evidence. Show every draft to the owner together, apply the owner's changes to any of them, and post them to their threads only after the owner's yes. Post no reply, comment or review to the pull request before that yes; the fix commits reach the pull request when verify pushes the branch again.",
       "cover": "rule",
-      "where": "packages/core/skills/resolve-pr/SKILL.md",
+      "where": "packages/core/skills/resolve-pr/reply.md",
       "text": "A comment that fails the re-check gets no fixed reply and goes back to step 5",
       "plan": "10-27"
     },
@@ -1757,7 +1757,7 @@
       "rule": "8. **Post.** Post the findings to the pull request only after the owner's explicit yes, written to a file outside the working tree and sent with `gh pr review <n> --comment --body-file \"<file>\"`; never approve and never request changes. The findings posted are those that hold and those marked needs a manual check, labelled so; a dropped finding is never posted. Without a yes, post nothing. A local branch has no pull request: the findings stay in the chat.",
       "cover": "rule",
       "where": "packages/core/skills/review-pr/SKILL.md",
-      "text": "Post the findings to the pull request only after the owner's explicit yes, as `./post.md` says"
+      "text": "what `review.post` allows goes out, all else only after the owner's explicit yes"
     },
     {
       "file": "packages/core/agents/reviewer.md",
@@ -2197,6 +2197,29 @@
       "where": "packages/core/skills/accord/verify.md",
       "text": "An answer at step 5 that changes the ticket's type follows `./ids.md`.",
       "plan": "25-11"
+    },
+    {
+      "file": "packages/core/skills/resolve-pr/SKILL.md",
+      "rule": "3. **Unclear first.** When any comment is unclear (its verdict is `unclear` with neither a `reproduce:` nor a `to owner:` line), draft a question to its author for its thread, show those drafts to the owner and post them only after the owner's yes. Fix no comment until every unclear comment is answered, in its thread by its author or in the chat by the owner, since comments may be related.",
+      "cover": "rule",
+      "where": "packages/core/skills/resolve-pr/SKILL.md",
+      "text": "show those drafts to the owner and post them only after the owner's yes"
+    },
+    {
+      "file": "packages/core/skills/review-pr/SKILL.md",
+      "rule": "description: Use when someone asks to review code or a pull request accord did not build. Read-only reviewers judge the change against its stated purpose, a fresh read-only judge checks each finding, and findings are posted only after the owner's yes.",
+      "cover": "rule",
+      "where": "packages/core/skills/review-pr/SKILL.md",
+      "text": "a fresh read-only judge checks each finding, and findings are posted only after the owner's yes",
+      "plan": "26-21"
+    },
+    {
+      "file": "packages/core/skills/shared/pr-wait.md",
+      "rule": "- `pr-wait: feedback #<n>: ...`: the line holds counts and logins, no comment text. Note `git rev-parse HEAD`, then load `/accord-resolve-pr` for pull request <n>. Its replies wait for the owner's yes (`review.post` is `draft`). When it ends with a new commit pushed, start the next wait as in Start. When it ends with no new commit (replies held as drafts, comments judged not to hold, a question to the owner), stop and tell the owner in one line what waits for them: the same comments, and a change request that stands until the reviewer approves, would end the next wait at once. Start no more than three waits in one session after a feedback line: at the fourth, stop and report instead.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/pr-wait.md",
+      "text": "When it ends with no new commit (replies held as drafts, comments judged not to hold, a question to the owner), stop and tell the owner in one line what waits for them",
+      "plan": "26-21"
     }
   ],
   "legacy": [

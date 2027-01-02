@@ -253,7 +253,7 @@ it("risk:security the judge reads the default branch's conventions from a file t
   for (const dir of RESOLVE) {
     const body = flat(bodyOf(files.find((f) => f.path === dir + '/SKILL.md')?.text ?? ''));
     const step2s = body.slice(body.indexOf('2. **Judge.**'), body.indexOf('3. **Unclear first.**'));
-    const step6 = body.slice(body.indexOf('6. **Reply.**'), body.indexOf('## Rules'));
+    const step6 = body.slice(body.indexOf('6. **Reply.**'), body.indexOf('## Rules')) + replyOf(files, dir);
     for (const [where, part] of [['step 2', step2s], ['step 6', step6]] as const)
       expect(part, dir + ' ' + where).toContain('`accord related <id> --for judge --out judge-input.md`');
     expect(step2s, dir + ' step 2').toContain('`file:` line');
@@ -275,6 +275,8 @@ it("risk:security the judge reads the default branch's conventions from a file t
 
 // Phase 8.4 (08.4-03): /accord-resolve-pr judges every comment with a fresh judge before any fix (D-03), a bug claim holds only on a failing test (D-02), and a fixed comment is re-checked before its reply (D-04).
 const RESOLVE = ['.claude/skills/accord-resolve-pr', '.agents/skills/accord-resolve-pr'] as const;
+// step 6 of the command stands in its own file beside it, so the two are read as one text
+const replyOf = (files: ReturnType<typeof skillTargets>, dir: string): string => flat(withoutMarker(files.find((f) => f.path === dir + '/reply.md')?.text ?? ''));
 const resolveSection = (): string => {
   const text = flat(withoutMarker(renderSkill('shared/judge.md' as SkillKey)));
   const at = text.indexOf('## In `/accord-resolve-pr`');
@@ -349,13 +351,13 @@ it('risk:security a bug claim is reproduced by a test the session writes and nev
 it('risk:regression a fixed comment gets its reply only after a fresh judge re-checks it against the new code (D-04)', () => {
   const files = skillTargets(config({ runtimes: [...ALL] }));
   for (const dir of RESOLVE) {
-    const text = flat(bodyOf(files.find((f) => f.path === dir + '/SKILL.md')?.text ?? ''));
+    const text = flat(bodyOf(files.find((f) => f.path === dir + '/SKILL.md')?.text ?? '')) + ' ' + replyOf(files, dir);
     for (const phrase of [
       'Before a reply says a comment was fixed in a commit, dispatch a fresh `accord-judge` to re-check that comment against the new code',
       'gets no fixed reply and goes back to step 5',
       "A declined reply carries the judge's evidence",
       'one new review round and then verify again for lane M, the lane S steps for lane S',
-      'Post no reply, comment or review to the pull request before that yes',
+      'Post no reply, comment or review that the command answered with `held:` before that yes',
     ]) expect(text, dir + ' lacks: ' + phrase).toContain(phrase);
     // review IN-02: a line that moved while the claim still holds is no fix, so the skill never says a changed line passes the re-check
     expect(text, dir).not.toContain('cited now differ');
@@ -372,6 +374,15 @@ it('risk:regression a fixed comment gets its reply only after a fresh judge re-c
     'lets you draft the fixed reply',
     'the comment goes back to step 5',
   ]) expect(section, 'the section lacks: ' + phrase).toContain(phrase);
+});
+
+it('risk:security the judge reference keeps both checks at every level and has each verdict numbered as its item before a command reads them', () => {
+  const text = flat(withoutMarker(renderSkill('shared/judge.md' as SkillKey)));
+  const verdict = text.slice(text.indexOf('3. **Verdict.**'), text.indexOf('4. **Fallback.**'));
+  expect(verdict).toContain('Each judge is given one item, so its block says `item 1`');
+  expect(verdict).toContain('number each block as the finding or item it is about');
+  expect(resolveSection()).toContain('The judge before a fix and the re-check before a fixed reply are never skipped, at any level of `review.post`.');
+  expect(resolveSection()).toContain('the file `accord pr feedback` wrote, its `key:` line included');
 });
 
 // Phase 8.4 (08.4-04): in lane M a bug comment gets only its failing test from accord-debug before the judge rules (D-02, D-03).

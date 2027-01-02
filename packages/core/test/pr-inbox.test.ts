@@ -202,3 +202,51 @@ describe('the command a line ends in', () => {
     expect(inboxLines(read({ mine: [pull(12, [thread('person')])] }), noTicket)).toEqual(['PR #12: 1 unhandled item, no accord ticket -> gh pr view 12 --web']);
   });
 });
+
+describe('inboxLines with drafts that wait for the yes', () => {
+  const open = (id: number, more: Partial<PrItem> = {}): PrItem => thread('person', { ref: `discussion_r${id}`, last: id, ...more });
+  const summary = (id: number): PrItem => comment('person', { ref: `issuecomment-${id}`, last: id });
+  /** One draft as the record keys it: each item by its ref and the newest comment it was judged on. */
+  const draft = (...items: PrItem[]): string[] => items.map((i) => `${i.ref}:${i.last}:0123456789abcdef`);
+  const lines = (items: PrItem[], held: string[][], more: Partial<InboxPull> = {}, known: PullFacts = { ticket: 'T-1', lane: 'M', stage: 'verify' }): string[] =>
+    inboxLines(read({ mine: [pull(12, items, more)] }), () => ({ ...known, held }));
+  const all = [open(101), open(102), open(103)];
+
+  it('risk:regression an item with a draft is not counted as unhandled, and the line says how many drafts wait', () => {
+    expect(lines(all, all.map((i) => draft(i)))).toEqual(['PR #12 (T-1): 3 drafts wait for your yes -> /accord-resolve-pr 12']);
+    expect(lines(all, [draft(all[1])])).toEqual(['PR #12 (T-1): 2 unhandled items -> /accord-resolve-pr 12, 1 draft waits for your yes']);
+    expect(lines(all, [draft(all[0]), draft(all[2])])).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12, 2 drafts wait for your yes']);
+    expect(lines(all, [])).toEqual(['PR #12 (T-1): 3 unhandled items -> /accord-resolve-pr 12']);
+  });
+
+  it('risk:consent a draft holds an item only at the comment it was judged on', () => {
+    expect(lines([open(101, { last: 110 })], [draft(open(101))])).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12']);
+    // a draft of another item, and a key that is none, hold nothing
+    expect(lines([open(101)], [draft(open(999)), ['discussion_r101:101']])).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12']);
+  });
+
+  it('risk:regression one comment that answers several items is one draft, and an item the account answered is counted nowhere', () => {
+    const two = [summary(900), summary(901)];
+    expect(lines(two, [draft(...two)])).toEqual(['PR #12 (T-1): 1 draft waits for your yes -> /accord-resolve-pr 12']);
+    expect(lines([open(101, { who: 'self' })], [draft(open(101))])).toEqual([]);
+    expect(lines([open(101, { resolved: true })], [draft(open(101))])).toEqual([]);
+  });
+
+  it('risk:regression a line with drafts ends as every other line does, for outsiders and an earlier stage too', () => {
+    expect(lines([open(101)], [draft(open(101))], {}, { ticket: 'T-1', lane: 'M', stage: 'build' })).toEqual(['PR #12 (T-1): 1 draft waits for your yes -> /accord T-1']);
+    expect(lines([open(101), open(102, { who: 'outsider' })], [draft(open(101))])).toEqual(['PR #12 (T-1): 1 item from people outside the repository -> /accord-resolve-pr 12, 1 draft waits for your yes']);
+    expect(lines([open(101)], [draft(open(101))], {}, {})).toEqual(['PR #12: 1 draft waits for your yes, no accord ticket -> gh pr view 12 --web']);
+  });
+
+  it('risk:honesty a cut list with every read item held does not read as complete', () => {
+    expect(lines([open(101)], [draft(open(101))], { cut: true })).toEqual(['PR #12 (T-1): at least 1 draft waits for your yes -> /accord-resolve-pr 12']);
+  });
+});
+
+it('risk:regression a dismissed item is named by no line until its newest comment is another one', () => {
+  const dismissed = ['discussion_r101:101:0123456789abcdef'];
+  const facts = (p: InboxPull): PullFacts => ({ ...ticketed(p), dismissed });
+  const lines = (last: number): string[] => inboxLines(read({ mine: [pull(12, [thread('person', { ref: 'discussion_r101', last })])] }), facts);
+  expect(lines(101)).toEqual([]);
+  expect(lines(102)).toEqual(['PR #12 (T-12): 1 unhandled item -> /accord-resolve-pr 12']);
+});

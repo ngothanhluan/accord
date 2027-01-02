@@ -1,6 +1,6 @@
 // A session start names the pull requests that wait for the person. `gh` is intercepted (a recorded argument array, never a spawn); git stays real in temporary sandboxes, where the github.com URL of the origin is
 // sent to a local bare repository with `insteadOf`, so no network is touched.
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -473,3 +473,79 @@ it('risk:regression a thread takes its author and time from the comment that dec
     { kind: 'thread', ref: 'discussion_r1', last: 3, who: 'person', login: 'dana', at: '2026-12-21T08:00:00Z', resolved: false, outdated: false },
   ]);
 });
+
+const recordFile = (repo: string): string => join(repo, '.git', 'accord', 'pr-work.json');
+
+/** The work record as `accord pr reply` leaves it: for each pull request one held draft per ref, judged at the comment id given with it. */
+function holding(repo: string, pulls: Record<string, [string, number][]>): string {
+  const entry = (items: [string, number][]) => ({ ticket: 'T-1', at: '2026-12-22T00:00:00Z', held: items.map(([ref, last]) => ({ keys: [`${ref}:${last}:0123456789abcdef`], kind: 'answer', body: 'A held reply.', at: '2026-12-22T00:00:00Z' })) });
+  const text = JSON.stringify({ version: 1, pulls: Object.fromEntries(Object.entries(pulls).map(([key, items]) => [key, entry(items)])) }, null, 2) + '\n';
+  mkdirSync(join(repo, '.git', 'accord'), { recursive: true });
+  writeFileSync(recordFile(repo), text);
+  return text;
+}
+
+const threadsOn12 = (...threads: NonNullable<PullSpec['threads']>): string => inboxAnswer({ mine: [{ number: 12, head: 't/T-1', threads }] });
+const three = threadsOn12({ id: 101, by: COLLEAGUE }, { id: 102, by: COLLEAGUE }, { id: 103, by: COLLEAGUE });
+const held = (id: number): [string, number] => [`discussion_r${id}`, id];
+
+it('risk:regression a session start says how many drafts wait instead of naming their items again, and writes nothing', async () => {
+  const repo = githubRepo(dirs);
+  answering(three);
+  const record = holding(repo, { 'acme/app#12': [held(101), held(102), held(103)] });
+  expect(inboxOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 3 drafts wait for your yes -> /accord-resolve-pr 12']);
+  expect(readFileSync(recordFile(repo), 'utf8')).toBe(record);
+
+  const one = holding(repo, { 'acme/app#12': [held(102)] });
+  expect(inboxOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 2 unhandled items -> /accord-resolve-pr 12, 1 draft waits for your yes']);
+  expect(readFileSync(recordFile(repo), 'utf8')).toBe(one);
+  expect(readdirSync(join(repo, '.git', 'accord'))).toEqual(['pr-work.json']);
+}, 120_000);
+
+it('risk:regression a thread the reviewer wrote in again counts as unhandled, and one the owner answered by hand or a merged pull request gives no line', async () => {
+  const repo = githubRepo(dirs);
+  const record = holding(repo, { 'acme/app#12': [held(101)] });
+  answering(threadsOn12({ id: 101, by: COLLEAGUE, replies: [{ id: 110, by: COLLEAGUE }] }));
+  expect(inboxOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12']);
+
+  answering(threadsOn12({ id: 101, by: COLLEAGUE, replies: [{ id: 110, by: VIEWER }] }));
+  expect(inboxOf((await start(repo)).out)).toEqual([]);
+
+  // a merged pull request is in neither search
+  answering(inboxAnswer());
+  expect(inboxOf((await start(repo)).out)).toEqual([]);
+  expect(readFileSync(recordFile(repo), 'utf8')).toBe(record);
+}, 120_000);
+
+it('risk:availability a record that is not JSON hides nothing and is kept aside under another name', async () => {
+  const repo = githubRepo(dirs);
+  answering(three);
+  const without = await start(repo);
+  expect(existsSync(recordFile(repo))).toBe(false);
+
+  mkdirSync(join(repo, '.git', 'accord'), { recursive: true });
+  writeFileSync(recordFile(repo), '{"version":1,"pulls":{half');
+  const r = await start(repo);
+  expect([r.code, r.err]).toEqual([0, '']);
+  expect(inboxOf(r.out)).toEqual(inboxOf(without.out));
+  expect(inboxOf(r.out)).toEqual(['PR #12 (T-1): 3 unhandled items -> /accord-resolve-pr 12']);
+  const aside = readdirSync(join(repo, '.git', 'accord')).find((f) => f.startsWith('pr-work.json.unread-'));
+  expect(aside).toBeDefined();
+  expect(readFileSync(join(repo, '.git', 'accord', aside as string), 'utf8')).toBe('{"version":1,"pulls":{half');
+}, 120_000);
+
+it('risk:regression at an earlier stage a line with drafts goes on with the ticket, and a draft here holds nothing of a declared repository', async () => {
+  const repo = githubRepo(dirs);
+  declare(repo, TOOLS);
+  backToBuild(repo);
+  holding(repo, { 'acme/app#12': [held(101)] });
+  answering(
+    inboxAnswer({
+      mine: [
+        { number: 12, head: 't/T-1', threads: [{ id: 101, by: COLLEAGUE }] },
+        { number: 12, repo: 'acme/tools', head: 't/T-1', threads: [{ id: 101, by: COLLEAGUE }] },
+      ],
+    }),
+  );
+  expect(inboxOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 1 draft waits for your yes -> /accord T-1', 'PR tools#12 (T-1): 1 unhandled item -> /accord T-1']);
+}, 120_000);

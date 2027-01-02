@@ -149,13 +149,14 @@ it("risk:security resolve-pr leaves the judge routing and the re-check question 
   const resolve = read('resolve-pr/SKILL.md');
   const judge = read('shared/judge.md');
   const step2 = resolve.slice(resolve.indexOf('2. **Judge.**'), resolve.indexOf('3. **Unclear first.**'));
-  const step6 = resolve.slice(resolve.indexOf('6. **Reply.**'), resolve.indexOf('## Rules'));
+  // the reply step stands in its own file, which step 6 names
+  const step6 = resolve.slice(resolve.indexOf('6. **Reply.**'), resolve.indexOf('## Rules')) + read('resolve-pr/reply.md');
   expect(step2, 'judge.md says a comment is never judged by the session').not.toContain('never judging one yourself');
   expect(judge).toContain('you never judge an item yourself while that agent is available to you');
   expect(step6, 'judge.md says what the re-check asks').not.toContain('the reproducing test now passes');
   expect(judge).toContain('the reproducing test now passes');
   expect(step2).toContain('Before fixing any comment, dispatch a fresh `accord-judge`');
-  expect(step6).toContain('Post no reply, comment or review to the pull request before that yes');
+  expect(step6).toContain('Post no reply, comment or review that the command answered with `held:` before that yes');
 });
 
 // GitHub #523 (item 3): `accord pr` withholds `title:`, `body-file:` and `create:` until a judge checked the sentences the session wrote. The two steps that open a pull request from its lines send the session to judge.md's pull request

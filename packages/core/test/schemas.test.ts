@@ -193,7 +193,9 @@ describe('config.schema.json', () => {
     expect(review({})).toEqual([]);
     expect(review({ slice_lines: '500' })).toEqual([]);
     expect(review({ post: 'draft' })).toEqual([]);
-    expect(has(review({ post: 'auto' }), '/review/post', 'schema.enum')).toBe(true);
+    expect(review({ post: 'post', resolve: 'on', attribution: 'off' })).toEqual([]);
+    expect(review({ post: 'auto' })).toEqual([]);
+    expect(has(review({ post: 'always' }), '/review/post', 'schema.enum')).toBe(true);
     expect(has(review({ slice_lines: '5' }), '/review/slice_lines', 'schema.pattern')).toBe(true);
     expect(has(review({ mode: 'both' }), '/review/mode', 'schema.enum')).toBe(true);
     expect(has(review({ mode: 'human', max_pr_lines: 400 }), '/review', 'schema.additionalProperties')).toBe(true);

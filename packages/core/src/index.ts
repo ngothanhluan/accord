@@ -320,7 +320,7 @@ export { mayDrive, postingOf, REPLY_KINDS, replyRule, resolveRule, reviewRule } 
 export type { Allowed, ConfigLevel, FixRecord, PostLevel, Posting, ReplyFacts, ReplyKind, ResolveFacts, ReviewFacts, ReviewFinding } from './pr/levels.js';
 export { answeredBy, draftMark, emptyWork, formatWork, itemKey, parseWork, REPLY_MAX, undismissed, withDismissed, withHeld, withListed, withLoop, withoutDismissed, withoutHeld, withSelf, withShown, WORK_HELD_MAX, WORK_PULLS_MAX } from './pr/work.js';
 export type { HeldReply, PrWork, PullWork } from './pr/work.js';
-export { countedLoop, levelFor, levelInstead, levelsIn, loopBotItem, loopYes, nextRound as nextBotRound, ranAtMax, REVIEW_LEVELS, sameRounds, withDeclined, withoutDeclined } from './pr/loop.js';
+export { countedLoop, levelFor, levelInstead, levelsIn, loopBotItem, loopYes, nextRound as nextBotRound, ranAtMax, REVIEW_LEVELS, sameRounds, withDeclined, withNoPoint, withoutDeclined } from './pr/loop.js';
 export type { BotRoundFacts, DeclinedItem, Instead, LoopRound, NextRound as NextBotRound, PrLoop, RefusalFacts, ReviewLevel } from './pr/loop.js';
 // The held drafts of a session whose machine is thrown away, in the ticket's ledger.
 export { heldFromLedger, heldSection } from './pr/work-ledger.js';

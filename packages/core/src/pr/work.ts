@@ -128,7 +128,9 @@ export function prLoop(value: unknown): PrLoop | undefined {
   const rounds = o.rounds.map(loopRound);
   if (!rounds.every((r): r is LoopRound => r !== undefined)) return undefined;
   const declined = Array.isArray(o.declined) ? o.declined.flatMap(declinedItem).slice(-WORK_HELD_MAX) : [];
-  return { bot: o.bot, rounds, ...(count(o.until) ? { until: o.until } : {}), ...(o.yes === true ? { yes: true as const } : {}), ...(declined.length === 0 ? {} : { declined }), ...(o.closed === true ? { closed: true as const } : {}) };
+  // only a review's summary is ever said to hold no point, so a key of anything else silences nothing
+  const noPoint = Array.isArray(o.noPoint) ? o.noPoint.filter((k): k is string => typeof k === 'string' && itemKey(k)?.ref.startsWith('pullrequestreview-') === true).slice(-WORK_HELD_MAX) : [];
+  return { bot: o.bot, rounds, ...(count(o.until) ? { until: o.until } : {}), ...(o.yes === true ? { yes: true as const } : {}), ...(declined.length === 0 ? {} : { declined }), ...(noPoint.length === 0 ? {} : { noPoint }), ...(o.closed === true ? { closed: true as const } : {}) };
 }
 
 /**

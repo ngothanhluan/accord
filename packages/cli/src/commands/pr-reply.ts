@@ -5,10 +5,11 @@
 // In a loop of a bot's reviews the bot's own items follow the loop, which only a request can have opened: one yes covers its replies, each declined one is kept with its reason, and its threads are resolved.
 // A cloud session keeps its drafts and that login in the ticket's ledger, committed alone, since its machine is thrown away. A draft out of a ledger goes out only after this clone listed it, and only from a checkout
 // whose ledger holds it, so that sending also takes it out.
+// `--holds-no-point` records that a summary of the loop's bot asks for nothing, as the session read it: no reply goes out for it.
 // `--pr` is a number of origin, or the link of a pull request of a repository the default branch declares under `repos:`, and nothing else is ever written to. `--discard` takes out held replies the owner rejects.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { answeredBy, claimPinBefore, countedLoop, decidingComment, draftMark, heldFromLedger, heldSection, itemKey, itemMark, loopBotItem, loopYes, postingOf, pullRequestOf, renderSubject, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, sameRounds, THREAD_FIX_FROM, THREAD_REF, threadAnswers, undismissed, withDeclined, withDismissed, withHeld, withListed, withLoop, withoutDeclined, withoutDismissed, withoutHeld, withSelf, withShown, workOf } from '@accord-dev/accord-core';
+import { answeredBy, claimPinBefore, countedLoop, decidingComment, draftMark, heldFromLedger, heldSection, itemKey, itemMark, loopBotItem, loopYes, postingOf, pullRequestOf, renderSubject, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, sameRounds, THREAD_FIX_FROM, THREAD_REF, threadAnswers, undismissed, withDeclined, withDismissed, withHeld, withListed, withLoop, withNoPoint, withoutDeclined, withoutDismissed, withoutHeld, withSelf, withShown, workOf } from '@accord-dev/accord-core';
 import type { Allowed, FeedbackNote, HeldChange, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, PrLoop, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { doneOnDefaultBranch } from '../load/done-on-default.js';
@@ -44,6 +45,7 @@ export interface ReplyOptions {
   held?: boolean;
   ownerYes?: boolean;
   discard?: string[];
+  holdsNoPoint?: string;
 }
 
 /** One reply before it is judged. */
@@ -147,6 +149,8 @@ function judge(place: Place, read: Read, posting: Posting, draft: Draft, ownerYe
   const missing = refs.find((_, i) => items[i] === undefined);
   if (missing !== undefined) return { refused: `no item ${missing} on #${place.n}: read the feedback again` };
   const all = items as Found[];
+  const silent = refs.find((ref) => loop?.noPoint?.some((k) => itemKey(k)?.ref === ref) === true);
+  if (silent !== undefined) return { refused: `${place.link}#${silent} is recorded as holding no point, so it gets no reply: leave its key out` };
   const already = twin(place, read.feedback, draft, all);
   if (already !== undefined) return { already };
   const moved = all.find((f, i) => f.item.last !== itemKey(draft.keys[i])?.last);
@@ -808,6 +812,51 @@ function discard(place: Place, values: readonly string[]): number {
   }
 }
 
+/**
+ * `--holds-no-point <key>`: the session read a summary of the loop's bot and found nothing in it to answer. Whether that is so is the session's reading; this checks only that it is such a summary, as it was read.
+ * Nothing is sent. The loop keeps the key, so that no reply goes out for it and `accord pr loop` reads past it; drafts for it alone are taken out, and it counts as rejected, so that no line names it.
+ */
+function noPoint(place: Place, value: string): number {
+  const { ctx, id, key, n, say } = place;
+  const named = itemKey(value);
+  if (named === undefined) throw new UsageError('--holds-no-point takes the key: line of the summary as accord pr feedback writes it (<ref>:<id of its newest comment>:<mark of its text>)');
+  const lock = takeSendLock(ctx.root, n);
+  if (lock === undefined) {
+    say(`unavailable: ${BUSY} replies on #${n}; this one recorded nothing, so run it again when that one has ended`);
+    return 2;
+  }
+  try {
+    const read = readTicketPull(place, sliceAt(place));
+    if (read === undefined) return 2;
+    const { branch } = read.pull;
+    const loop = loopOf(place, branch);
+    if (loop === undefined || loop.closed === true) {
+      say(`refused: no loop of a bot's reviews is open on #${n}, so no summary can be recorded as holding no point`);
+      return 1;
+    }
+    const link = `${place.link}#${named.ref}`;
+    const review = read.feedback.reviews.find((r) => r.item.ref === named.ref && r.item.hasText === true);
+    if (review === undefined || !loopBotItem(loop, [review.note])) {
+      say(`refused: ${link} is no summary of a review by ${loop.bot}, and only that can be recorded as holding no point`);
+      return 1;
+    }
+    if (review.note.id !== named.last || itemMark([review.note]) !== named.mark) {
+      say(`refused: ${link} was changed since it was read, read it again`);
+      return 1;
+    }
+    // a draft that answers it could never go out, so it goes, whatever else it answered
+    const about = (d: HeldReply): boolean => refsOf(d).includes(named.ref);
+    const drafts = [...(readWork(ctx.root).work.pulls[key]?.held ?? []), ...ledgerHeld(ctx.root, id, [branch], n).drafts].filter(about);
+    write(place, (w) => withDismissed(w, key, about, [value], { ticket: id, at: new Date().toISOString() }));
+    inLoop(place, branch, (l) => withoutDeclined(withNoPoint(l, value), [named.ref]), { gone: (d) => ofPull(n, undefined)(d) && about(d), dismiss: { pr: n, keys: [value] } });
+    say(`holds no point: ${link}: no reply goes out for it`);
+    if (drafts.some((d) => d.keys.length > 1)) say('note: a held reply that answered other items too was taken out: write the reply to those again');
+    return 0;
+  } finally {
+    lock.release();
+  }
+}
+
 /** The pull request `--pr` names: a number of origin's repository, or the link of a pull request of origin's or of a repository the default branch declares; `refused` for the link of any other. */
 function targetPull(ctx: CommandContext, pr: string): { repo: string; n: number; declared?: Declared } | { refused: string } {
   const link = PR_NUMBER.test(pr) ? undefined : pullRequestOf(pr);
@@ -843,12 +892,15 @@ export function prReply(ctx: CommandContext, id: string, options: ReplyOptions, 
   const { repo, n } = target;
   const place: Place = { ctx, id, ...target, key: `${repo}#${n}`, link: `https://github.com/${repo}/pull/${n}`, say };
   const replying = options.item !== undefined || options.kind !== undefined || options.body !== undefined || options.commit !== undefined;
-  const { discard: rejected } = options;
+  const { discard: rejected, holdsNoPoint } = options;
+  if (holdsNoPoint !== undefined && (replying || rejected !== undefined || options.held === true || options.ownerYes === true)) {
+    throw new UsageError('--holds-no-point takes no --held, --owner-yes, --discard, --item, --kind, --body or --commit: it records one summary and sends nothing');
+  }
   if (rejected !== undefined && (replying || options.held === true || options.ownerYes === true)) {
     throw new UsageError('--discard takes no --held, --owner-yes, --item, --kind, --body or --commit: it takes out what is held');
   }
   if (options.held === true && replying) throw new UsageError('--held takes no --item, --kind, --body or --commit: it lists or sends what is held');
-  const code = rejected !== undefined ? discard(place, rejected) : options.held === true ? waiting(place, options.ownerYes === true) : one(place, options, cwd);
+  const code = holdsNoPoint !== undefined ? noPoint(place, holdsNoPoint) : rejected !== undefined ? discard(place, rejected) : options.held === true ? waiting(place, options.ownerYes === true) : one(place, options, cwd);
   nextStep(place);
   return code;
 }

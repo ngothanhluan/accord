@@ -317,3 +317,109 @@ it('risk:consent in a cloud session the loop of the ledger takes the declined it
   expect(sent.out).toContain('next: push this commit before this session ends');
   expect(gitRun(s.repo, 'status', '--porcelain')).toBe('');
 }, 300_000);
+
+const silent = (s: Sandbox, key: string, env: NodeJS.ProcessEnv = {}) => reply(s.repo, ['--holds-no-point', key], env);
+/** The same pull request with a colleague's review summary and a comment of the bot on the conversation too. */
+const withOthers: FeedbackSpec = {
+  inline: THREADS,
+  reviews: [
+    { id: 900, by: BOT_REVIEWS, body: SUMMARY },
+    { id: 910, by: COLLEAGUE, body: 'Looks fine to me.' },
+  ],
+  comments: [{ id: 920, by: BOT_REVIEWS, body: 'Walkthrough of the change.' }],
+};
+
+it('risk:consent a summary of the bot that holds no point gets no reply, with a yes or without one', async () => {
+  const s = sandbox('  bot_replies: auto\n');
+  loopIs(s.repo, LOOP);
+  const fake = answering();
+
+  const noted = await silent(s, SUMMARY_KEY);
+
+  expect([noted.code, noted.out, noted.err]).toEqual([0, `holds no point: ${LINK}pullrequestreview-900: no reply goes out for it\n`, '']);
+  expect(pull(s.repo).loop?.noPoint).toEqual([SUMMARY_KEY]);
+  expect(pull(s.repo).dismissed).toEqual([SUMMARY_KEY]);
+  for (const kind of ['declined', 'answer']) {
+    const r = await say(s, kind, SUMMARY_KEY, 'Nothing to change.');
+    expect([r.code, r.out]).toEqual([1, `refused: ${LINK}pullrequestreview-900 is recorded as holding no point, so it gets no reply: leave its key out\n`]);
+  }
+  const yesGiven = await reply(s.repo, ['--item', SUMMARY_KEY, '--kind', 'answer', '--body', bodyFile('Thanks.'), '--owner-yes']);
+  expect(yesGiven.code).toBe(1);
+  expect(fake.posted).toEqual([]);
+
+  // said a second time, it says the same and holds the key once
+  expect((await silent(s, SUMMARY_KEY)).code).toBe(0);
+  expect(pull(s.repo).loop?.noPoint).toEqual([SUMMARY_KEY]);
+}, 300_000);
+
+it('risk:regression a draft held for that summary is taken out, and the yes sends nothing for it', async () => {
+  const s = sandbox();
+  loopIs(s.repo, LOOP);
+  const fake = answering();
+  await say(s, 'declined', SUMMARY_KEY, 'The overview asks for nothing.');
+  await reply(s.repo, ['--held']);
+
+  await silent(s, SUMMARY_KEY);
+
+  expect(pull(s.repo).held).toEqual([]);
+  expect(pull(s.repo).loop?.declined).toBeUndefined();
+  expect((await reply(s.repo, ['--held', '--owner-yes'])).out).toBe('held: none\n');
+  expect(fake.posted).toEqual([]);
+}, 300_000);
+
+it('risk:regression a held reply that answers the summary together with another item is taken out, and that is said', async () => {
+  const s = sandbox();
+  loopIs(s.repo, LOOP);
+  const fake = answering(withOthers);
+  const colleague = `pullrequestreview-910:910:${mark([[910, 'Looks fine to me.']])}`;
+  await reply(s.repo, ['--item', SUMMARY_KEY, colleague, '--kind', 'answer', '--body', bodyFile('Thanks both.')]);
+
+  const noted = await silent(s, SUMMARY_KEY);
+
+  expect(noted.out).toContain('note: a held reply that answered other items too was taken out: write the reply to those again\n');
+  expect(pull(s.repo).held).toEqual([]);
+  expect(fake.posted).toEqual([]);
+}, 300_000);
+
+it("risk:consent only the summary of the loop's bot can be recorded so: never a thread, never a person's item", async () => {
+  const s = sandbox();
+  loopIs(s.repo, LOOP);
+  answering(withOthers);
+  const others = [
+    keyOf(101),
+    keyOf(201),
+    `pullrequestreview-910:910:${mark([[910, 'Looks fine to me.']])}`,
+    `issuecomment-920:920:${mark([[920, 'Walkthrough of the change.']])}`,
+  ];
+
+  for (const key of others) {
+    const r = await silent(s, key);
+    expect([r.code, r.out], key).toEqual([1, `refused: ${LINK}${key.split(':')[0]} is no summary of a review by copilot, and only that can be recorded as holding no point\n`]);
+  }
+  const edited = await silent(s, `pullrequestreview-900:900:${mark([[900, 'what it said before']])}`);
+  expect(edited.out).toBe(`refused: ${LINK}pullrequestreview-900 was changed since it was read, read it again\n`);
+  expect(pull(s.repo).loop?.noPoint).toBeUndefined();
+  expect(pull(s.repo).dismissed).toBeUndefined();
+
+  for (const loop of [undefined, { ...LOOP, closed: true as const }]) {
+    loopIs(s.repo, loop);
+    expect((await silent(s, SUMMARY_KEY)).out).toBe("refused: no loop of a bot's reviews is open on #12, so no summary can be recorded as holding no point\n");
+  }
+  expect((await reply(s.repo, ['--holds-no-point', SUMMARY_KEY, '--held'])).code).toBe(2);
+  expect((await silent(s, 'pullrequestreview-900')).code).toBe(2);
+}, 300_000);
+
+it('risk:regression in a cloud session the ledger keeps that the summary holds no point', async () => {
+  const s = sandbox();
+  writeFiles(s.repo, { [LEDGER]: heldSection(readFileSync(join(s.repo, LEDGER), 'utf8'), { loop: { pr: 12, loop: LOOP } }) as string });
+  commitMsg(s.repo, 'the loop of #12');
+  answering();
+
+  const r = await silent(s, SUMMARY_KEY, CLOUD);
+
+  expect(r.code).toBe(0);
+  expect(r.out).toContain('next: push this commit before this session ends');
+  expect(ledgerLoopOf(s.repo)?.noPoint).toEqual([SUMMARY_KEY]);
+  expect(heldFromLedger(readFileSync(join(s.repo, LEDGER), 'utf8')).dismissed).toEqual([{ pr: 12, key: SUMMARY_KEY }]);
+  expect(gitRun(s.repo, 'status', '--porcelain')).toBe('');
+}, 300_000);

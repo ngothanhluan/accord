@@ -33,7 +33,7 @@ export interface DeclinedItem {
 
 /**
  * The loop of one pull request with one bot, named as `botName` gives it. `until` is the last round the owner's yes opened beyond the cap, `yes` the owner's yes to the replies of this loop, and `closed` that it
- * is over: the next request starts a new one, which has none of the three.
+ * is over: the next request starts a new one, which has none of the three. `noPoint` are the keys of the bot's summaries the session read and found no point in: nothing is said to one.
  */
 export interface PrLoop {
   bot: string;
@@ -41,6 +41,7 @@ export interface PrLoop {
   until?: number;
   yes?: true;
   declined?: DeclinedItem[];
+  noPoint?: string[];
   closed?: true;
 }
 
@@ -163,6 +164,9 @@ export function withoutDeclined(loop: PrLoop, refs: readonly string[]): PrLoop {
   if (left.length === 0) delete next.declined;
   return next;
 }
+
+/** The loop that also holds `key` as a summary with no point, once for each item. */
+export const withNoPoint = (loop: PrLoop, key: string): PrLoop => ({ ...loop, noPoint: [...(loop.noPoint ?? []).filter((k) => refOf(k) !== refOf(key)), key] });
 
 /** The loop with each of `items` as declined; one of an item declined before takes the place of that entry. */
 export function withDeclined(loop: PrLoop, items: readonly DeclinedItem[]): PrLoop {

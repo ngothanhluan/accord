@@ -621,7 +621,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   prGroup
     .command('reply <id>')
-    .description("answer feedback on a ticket's pull request: it reads the item again with gh, then posts the reply or keeps it for the owner's yes, as review.post of the default branch says; one thread a call, answered in the thread, or items without a thread, answered in one comment; prints posted: <link>, held: <key> (<why>), already posted: <link>, refused: <why> (exit 1, nothing sent) or unavailable: <why> (exit 2, the text stays held); with --held it lists the held replies, with --held --owner-yes sends them in the order they were made, and with --discard takes out the ones the owner rejects and prints discarded: <kind> <link>; nothing is written to any repository but origin's and those declared under repos: on the default branch")
+    .description("answer feedback on a ticket's pull request: it reads the item again with gh, then posts the reply or keeps it for the owner's yes, as review.post of the default branch says; one thread a call, answered in the thread, or items without a thread, answered in one comment; prints posted: <link>, held: <key> (<why>), already posted: <link>, refused: <why> (exit 1, nothing sent) or unavailable: <why> (exit 2, the text stays held); with --held it lists the held replies, with --held --owner-yes sends them in the order they were made, with --discard takes out the ones the owner rejects and prints discarded: <kind> <link>, and with --holds-no-point records a summary of a loop's bot that gets no reply; nothing is written to any repository but origin's and those declared under repos: on the default branch")
     .requiredOption('--pr <n>', 'the pull request the feedback is on: its number, or the link of a pull request of a repository declared under repos:')
     .option('--item <key...>', 'the key: line of each item answered, as accord pr feedback writes it')
     .option('--kind <kind>', 'fixed, declined, question or answer; only a fixed reply can go out without a yes')
@@ -630,6 +630,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--held', 'the held replies of the pull request instead of a new one')
     .option('--owner-yes', 'the owner saw this text and said yes')
     .option('--discard <item...>', 'takes out the held replies that answer these links, keys or refs, as the owner rejected them; no line names those items until the other side writes again')
+    .option('--holds-no-point <key>', "record that the summary of a review by the bot of the open loop, named by its key: line, holds no point: no reply goes out for it, accord pr loop reads past it and lists its link; never a thread and never a person's item")
     .action((id: string, o: ReplyOptions) => {
       setCode(prReply(preflight(opts), id, o, opts.cwd));
     });

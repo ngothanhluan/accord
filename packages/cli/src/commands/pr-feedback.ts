@@ -5,11 +5,14 @@ import type { Allows, PrFeedback, Reviewer } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { ghRepoOf } from '../load/gh.js';
 import { readFeedback } from '../load/pr-feedback.js';
-import { heldOf } from '../load/pr-work.js';
+import { heldOf, ledgerDismissed } from '../load/pr-work.js';
 import { originOf } from '../load/repos.js';
 import { checkAgentFile, DIFF_FOLDER, writeAgentFile } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
+import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
+import { originSlug } from './pr-thread.js';
+import { branchOf } from './worktree.js';
 
 const PR_NUMBER = /^[1-9][0-9]{0,8}$/;
 
@@ -60,6 +63,14 @@ function lines(feedback: PrFeedback, allows: Allows | undefined, noGraphql: bool
   ];
 }
 
+/** What a ledger holds as rejected: on the pull request's branch, and on the claim branch of the ticket whose slice branch it is, which keeps what is of another repository. */
+function dismissedInLedgers(ctx: CommandContext, repo: string, number: number, head: string): string[] {
+  const id = sliceOfBranch(head)?.id;
+  const claim = id !== undefined && Object.hasOwn(ctx.snapshot.tickets, id) ? [branchOf(ctx.snapshot, id)] : [];
+  const here = originSlug(ctx.root)?.toLowerCase() === repo.toLowerCase();
+  return ledgerDismissed(ctx.root, [head, ...claim], number, here ? undefined : repo);
+}
+
 export function prFeedback(ctx: CommandContext, pr: string, options: { out: string; unasked?: boolean }): number {
   // what would refuse the file is found before anything is read
   checkAgentFile(ctx.root, DIFF_FOLDER, options.out);
@@ -72,7 +83,7 @@ export function prFeedback(ctx: CommandContext, pr: string, options: { out: stri
   }
   const allows = options.unasked === true ? unasked : undefined;
   // an item whose draft the owner rejected stands as handled, so that no later run drafts it again
-  const dismissed = heldOf(ctx.root).get(`${repo}#${number}`.toLowerCase())?.dismissed;
+  const dismissed = [...(heldOf(ctx.root).get(`${repo}#${number}`.toLowerCase())?.dismissed ?? []), ...dismissedInLedgers(ctx, repo, number, read.pull.branch)];
   const path = writeAgentFile(ctx.root, DIFF_FOLDER, options.out, feedbackFile(read.feedback, allows, dismissed));
   for (const line of lines(read.feedback, allows, read.noGraphql === true, dismissed)) say(line);
   say(`file: ${path}`);

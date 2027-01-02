@@ -45,7 +45,9 @@ function judge(pull: InboxPull, facts: StartFacts): Judged {
   const { ticket, slice } = known;
   if (ticket === undefined) return only('no-ticket');
   if (!resolvePrWorks(known)) return only('stage');
-  if (apartFromHeld(trusted, known.held ?? []).open.length === 0) return only('drafts-held');
+  const { open, drafts } = apartFromHeld(trusted, known.held ?? [], known.dismissed);
+  // a draft the owner rejected leaves nothing to fix
+  if (open.length === 0) return only(drafts > 0 ? 'drafts-held' : 'nothing-to-fix');
   const working = facts.working();
   if (working !== undefined && working !== ticket) return only('other-ticket');
   if (facts.heldElsewhere(ticket)) return only('held');

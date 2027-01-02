@@ -47,6 +47,7 @@ describe('the one condition that alone keeps a pull request from starting', () =
     ['threads of people outside the repository alone', { items: [thread('outsider')] }, undefined, {}, 'nothing-to-fix'],
     ['a thread of another bot alone', { items: [thread('bot')] }, undefined, {}, 'nothing-to-fix'],
     ['a resolved thread alone', { items: [thread('person', { resolved: true })] }, undefined, {}, 'nothing-to-fix'],
+    ['every item whose draft the owner rejected', { items: [drafted] }, { ...AT_VERIFY, dismissed: draft(drafted) }, {}, 'nothing-to-fix'],
     ['every item with a held draft', { items: [drafted] }, { ...AT_VERIFY, held: [draft(drafted)] }, {}, 'drafts-held'],
     ['drafts on every trusted item, beside an open one of an outsider', { items: [drafted, outsiders] }, { ...AT_VERIFY, held: [draft(drafted)] }, {}, 'drafts-held'],
     ['a hold of another live session', {}, undefined, { heldElsewhere: () => true }, 'held'],

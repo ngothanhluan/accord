@@ -2,7 +2,7 @@
 // for the owner's yes (in the record of this machine and in the ticket's ledger) and the items whose draft the owner rejected, and core's rule and wording; in a Claude Code session also the one pull request the session handles. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, postingOf, progressOf, prStartOf as startOf, startLine, workOf } from '@accord-dev/accord-core';
+import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, postingOf, progressOf, prStartOf as startOf, startLine, undismissed, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, InboxPull, InboxRead, PullFacts, Posting, RepoSnapshot } from '@accord-dev/accord-core';
 import { gitUserEmail, loadClaimView, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
 import { ghRepoOf, ghRepoOfDeclared } from '../load/gh.js';
@@ -15,7 +15,7 @@ import { claudeEnv, isLive, processTable, sameSession } from '../load/proc.js';
 import { originOf } from '../load/repos.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
-import { inClaude, readHoldsFile, worksTicket } from './worktree.js';
+import { branchOf, inClaude, readHoldsFile, worksTicket } from './worktree.js';
 
 /** What the read needs of the caller: the environment for `gh`, and the repository it has loaded, when it has one; `claimRefs` says that it holds the claimed tickets as their branches do. */
 export type PrContext = Pick<CommandContext, 'env'> & Partial<Pick<CommandContext, 'root' | 'snapshot' | 'claimRefs'>>;
@@ -171,8 +171,13 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
       // what the record holds is kept by the pull request's repository, so two of them with one number stay apart
       const slug = pull.repo === undefined ? repo : declared.find((r) => r.name === pull.repo)?.slug;
       const local = (held ??= heldOf(root)).get(`${slug}#${pull.number}`.toLowerCase());
-      const pushed = pull.repo !== undefined || known.ticket === undefined ? [] : ledgerHeld(root, known.ticket, [pull.head], pull.number).drafts;
-      known = { ...known, held: mergeDrafts(local?.held ?? [], pushed).map((draft) => draft.keys), dismissed: local?.dismissed };
+      // a ledger keeps a draft on the branch of its pull request, and one of another repository on the ticket's claim branch
+      const pushed =
+        known.ticket === undefined || slug === undefined
+          ? undefined
+          : ledgerHeld(root, known.ticket, [pull.repo === undefined ? pull.head : branchOf(snapshot(), known.ticket)], pull.number, pull.repo === undefined ? undefined : slug);
+      const dismissed = [...(local?.dismissed ?? []), ...(pushed?.dismissed ?? [])];
+      known = { ...known, held: undismissed(mergeDrafts(local?.held ?? [], pushed?.drafts ?? []), dismissed).map((draft) => draft.keys), dismissed };
       asked.set(pull, known);
       return known;
     };

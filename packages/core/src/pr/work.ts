@@ -1,4 +1,4 @@
-// The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted, and the accounts a reply was posted under. Pure: the host reads and writes the file; this imports no Node built-in
+// The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted, the items whose draft the owner rejected, and the accounts a reply was posted under. Pure: the host reads and writes the file; this imports no Node built-in
 // module and reads no clock. What the file holds goes out in the owner's name after a yes, so every field is checked on the way in.
 // A cloud session keeps its drafts in the ticket's ledger (work-ledger.ts); the record then holds only which of those the owner was shown here.
 
@@ -25,7 +25,7 @@ export interface HeldReply {
 
 /**
  * What the record holds of one pull request. `at` is its last change, `closed` that it was merged or closed when last read, and `listed` the time of the newest draft the owner was last shown a list of: a draft
- * held after it was not on that list. `shown` are the marks of the drafts out of the ticket's ledger that list held: their time is written by whoever pushed them, so only what they say tells them apart.
+ * held after it was not on that list. `shown` are the marks of the drafts out of the ticket's ledger that list held: their time is written by whoever pushed them, so only what they say tells them apart. `dismissed` are the keys of the items whose draft the owner rejected: no line names one until its newest comment is another.
  */
 export interface PullWork {
   ticket: string;
@@ -33,6 +33,7 @@ export interface PullWork {
   closed?: true;
   listed?: string;
   shown?: string[];
+  dismissed?: string[];
   held: HeldReply[];
 }
 
@@ -108,7 +109,8 @@ export function parseWork(text: string | undefined): { work: PrWork; whole: bool
     const held = pull.held.map(heldReply).filter((h): h is HeldReply => h !== undefined);
     if (held.length !== pull.held.length) whole = false;
     const shown = Array.isArray(pull.shown) ? pull.shown.filter((m): m is string => typeof m === 'string' && MARK.test(m)).slice(-WORK_HELD_MAX) : [];
-    work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), ...(shown.length === 0 ? {} : { shown }), held };
+    const dismissed = Array.isArray(pull.dismissed) ? pull.dismissed.filter((k): k is string => typeof k === 'string' && itemKey(k) !== undefined).slice(-WORK_HELD_MAX) : [];
+    work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), ...(shown.length === 0 ? {} : { shown }), ...(dismissed.length === 0 ? {} : { dismissed }), held };
   }
   // no draft stands in it, so a login that is none is left out and the file stays whole
   const selves = Array.isArray(read?.selves) ? read.selves.filter((s): s is string => typeof s === 'string' && LOGIN.test(s)).slice(-SELVES_MAX) : [];
@@ -126,13 +128,41 @@ const covered = (one: Pick<HeldReply, 'keys'>, other: Pick<HeldReply, 'keys'>): 
   return refsOf(one).every((ref) => refs.has(ref));
 };
 
-/** Drops the oldest pull requests over the limit, merged and closed ones first, and never `keep`, the one just written. */
+/** An item that has a draft again is no dismissed one: the keys of `dismissed` that `reply` does not answer. */
+const stillDismissed = (dismissed: readonly string[], reply: Pick<HeldReply, 'keys'>): string[] => {
+  const drafted = new Set(refsOf(reply));
+  return dismissed.filter((k) => !drafted.has(itemKey(k)?.ref ?? k));
+};
+
+/** An item at the comment it was judged on: an edit of that comment does not bring a rejected item back. */
+const judgedAt = (key: string): string => {
+  const k = itemKey(key);
+  return k === undefined ? key : `${k.ref}:${k.last}`;
+};
+
+/** The drafts that answer something the owner has not rejected: one whose every item is a rejected one is one the owner rejected, wherever it still stands. */
+export function undismissed<T extends Pick<HeldReply, 'keys'>>(drafts: readonly T[], dismissed: readonly string[]): T[] {
+  const rejected = new Set(dismissed.map(judgedAt));
+  return drafts.filter((draft) => !draft.keys.every((k) => rejected.has(judgedAt(k))));
+}
+
+/** The record that no longer holds the rejection of an item `reply` answers; the same record when there is none to lift. */
+export function withoutDismissed(work: PrWork, pull: string, reply: Pick<HeldReply, 'keys'>): PrWork {
+  const before = work.pulls[pull];
+  const left = stillDismissed(before?.dismissed ?? [], reply);
+  if (before?.dismissed === undefined || left.length === before.dismissed.length) return work;
+  const next: PullWork = { ...before, dismissed: left };
+  if (left.length === 0) delete next.dismissed;
+  return { ...work, pulls: { ...work.pulls, [pull]: next } };
+}
+
+/** Drops the oldest pull requests over the limit, never `keep`, the one just written: those that hold no draft first, then merged and closed ones. */
 function bounded(pulls: Record<string, PullWork>, keep: string): Record<string, PullWork> {
   const over = Object.keys(pulls).length - WORK_PULLS_MAX;
   if (over <= 0) return pulls;
   const first = Object.entries(pulls)
     .filter(([key]) => key !== keep)
-    .sort(([, a], [, b]) => Number(b.closed === true) - Number(a.closed === true) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    .sort(([, a], [, b]) => Number(a.held.length > 0) - Number(b.held.length > 0) || Number(b.closed === true) - Number(a.closed === true) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     .slice(0, over)
     .map(([key]) => key);
   return Object.fromEntries(Object.entries(pulls).filter(([key]) => !first.includes(key)));
@@ -145,19 +175,31 @@ function bounded(pulls: Record<string, PullWork>, keep: string): Record<string, 
 export function withHeld(work: PrWork, pull: string, ticket: string, reply: HeldReply, closed: boolean): PrWork {
   const before = work.pulls[pull];
   const held = [...(before?.held ?? []).filter((h) => !covered(h, reply)), reply].slice(-WORK_HELD_MAX);
-  const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), ...(before?.shown === undefined ? {} : { shown: before.shown }), held };
+  const dismissed = stillDismissed(before?.dismissed ?? [], reply);
+  const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), ...(before?.shown === undefined ? {} : { shown: before.shown }), ...(dismissed.length === 0 ? {} : { dismissed }), held };
   return { ...work, pulls: bounded({ ...work.pulls, [pull]: next }, pull) };
 }
 
-/** The record without the drafts of `pull` that `gone` names; a pull request with no draft left is not listed any more. */
+/** The record without the drafts of `pull` that `gone` names; a pull request with no draft and no dismissed item left is not listed any more. */
 export function withoutHeld(work: PrWork, pull: string, gone: (held: HeldReply) => boolean): PrWork {
   const before = work.pulls[pull];
   if (before === undefined) return work;
   const held = before.held.filter((h) => !gone(h));
   const pulls = { ...work.pulls };
-  if (held.length === 0) delete pulls[pull];
+  if (held.length === 0 && before.dismissed === undefined) delete pulls[pull];
   else pulls[pull] = { ...before, held };
   return { ...work, pulls };
+}
+
+/**
+ * The record without the drafts of `pull` that `gone` names, which the owner rejected, and with `keys`, the items they answer, noted as dismissed. `seed` makes the entry of a pull request the record does not hold,
+ * as for a draft that stands in a ledger only.
+ */
+export function withDismissed(work: PrWork, pull: string, gone: (held: HeldReply) => boolean, keys: readonly string[], seed?: Pick<PullWork, 'ticket' | 'at'>): PrWork {
+  const before = work.pulls[pull] ?? (seed === undefined ? undefined : { ...seed, held: [] });
+  if (before === undefined) return work;
+  const dismissed = [...new Set([...(before.dismissed ?? []), ...keys])].slice(-WORK_HELD_MAX);
+  return { ...work, pulls: { ...work.pulls, [pull]: { ...before, dismissed, held: before.held.filter((h) => !gone(h)) } } };
 }
 
 /** Whether a draft answers nothing but items of `posted`, so that a posted reply leaves nothing of it to say. */

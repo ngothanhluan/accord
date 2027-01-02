@@ -350,3 +350,92 @@ it('risk:honesty a fresh cloud clone takes a reply posted under another account 
   const got = readInbox(other, CLOUD, { repos: [{ slug: 'acme/app' }], limitMs: 5000 });
   expect(got !== undefined && 'read' in got && got.read.mine[0].items.map((i) => i.who)).toEqual(['self']);
 }, 300_000);
+
+/** A draft of the ledger, shown as the owner is shown it before a yes or a no. */
+async function shownInCloud(repo: string, body = 'No.\n'): Promise<void> {
+  cloudGh();
+  await decline(repo, body);
+  cloudGh();
+  await pr(repo, ['--held'], CLOUD);
+}
+
+it('risk:data-loss in a cloud session --discard takes the draft out of the ledger and notes it, and a clone that fetched names it no more', async () => {
+  const { repo } = cloudClone();
+  await shownInCloud(repo, 'No: the value is read elsewhere.\n');
+
+  const r = await pr(repo, ['--discard', `${LINK}101`], CLOUD);
+
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out).slice(0, 2)).toEqual([`discarded: declined ${LINK}101`, '> No: the value is read elsewhere.']);
+  expect(lines(r.out).at(-1)).toBe(NEXT_CLOUD);
+  expect(heldFromLedger(ledger(repo))).toEqual({ drafts: [], logins: [], dismissed: [{ pr: 12, key: KEY }], unread: 0 });
+  expect(committed(repo)).toEqual(['accord: T-1 held replies', LEDGER]);
+  expect(gitRun(repo, 'status', '--porcelain')).toBe('');
+  expect((await pr(repo, ['--held'], CLOUD)).out).toBe('held: none\n');
+  push(repo);
+  const other = secondClone(repo);
+  expect(await sessionStart(other)).toEqual([]);
+  machineGh();
+  const read = await run(['pr', 'feedback', '12', '--out', 'f.md'], other);
+  expect(read.out, read.out + read.err).toContain('items: 0 unhandled, 1 handled');
+}, 300_000);
+
+it('risk:regression a new draft for a discarded item is listed again, in the session that discarded it too', async () => {
+  const { repo } = cloudClone();
+  await shownInCloud(repo);
+  await pr(repo, ['--discard', KEY], CLOUD);
+  cloudGh();
+  await decline(repo, 'No, again.\n');
+
+  cloudGh();
+  expect((await pr(repo, ['--held'], CLOUD)).out).toBe(`held: 1 declined ${LINK}101\n> No, again.\n`);
+  expect(heldFromLedger(ledger(repo)).dismissed).toBeUndefined();
+}, 300_000);
+
+it('risk:data-loss a checkout behind origin discards nothing of the ledger until it holds the entry', async () => {
+  const { repo } = cloudClone();
+  const other = secondClone(repo);
+  gitRun(other, 'switch', '-q', 't/T-1');
+  cloudGh();
+  await decline(repo, 'No.\n');
+  push(repo);
+  gitRun(other, 'fetch', '-q', 'origin');
+  machineGh();
+  await pr(other, ['--held']);
+  const before = head(other);
+  machineGh();
+
+  const r = await pr(other, ['--discard', `${LINK}101`]);
+
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain(`not discarded: ${LINK}101 (`);
+  expect(r.out).toContain('git merge --ff-only origin/t/T-1');
+  expect(head(other)).toBe(before);
+  gitRun(other, 'merge', '-q', '--ff-only', 'origin/t/T-1');
+  machineGh();
+  const done = await pr(other, ['--discard', `${LINK}101`]);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(lines(done.out).at(-1)).toBe(NEXT);
+  expect(heldFromLedger(ledger(other)).drafts).toEqual([]);
+  expect(committed(other)).toEqual(['accord: T-1 held replies', LEDGER]);
+}, 300_000);
+
+it('risk:regression on a done ticket the ledger is not written, and this machine names the discarded draft no more', async () => {
+  const { repo } = cloudClone();
+  await shownInCloud(repo);
+  vi.mocked(doneOnDefaultBranch).mockReturnValue(true);
+  const before = ledger(repo);
+  machineGh();
+  await pr(repo, ['--held']);
+  machineGh();
+
+  const r = await pr(repo, ['--discard', `${LINK}101`]);
+
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain(`discarded: declined ${LINK}101\n`);
+  expect(r.out).toContain('T-1 is done on the default branch');
+  expect(ledger(repo)).toBe(before);
+  machineGh();
+  expect((await pr(repo, ['--held'])).out).toBe('held: none\n');
+  expect(await sessionStart(repo)).toEqual([]);
+}, 300_000);

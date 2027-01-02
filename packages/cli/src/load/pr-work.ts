@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answeredBy, draftMark, emptyWork, formatWork, heldFromLedger, parseWork, SAFE_BRANCH, SAFE_ID } from '@accord-dev/accord-core';
-import type { HeldReply, LedgerDraft, PrWork } from '@accord-dev/accord-core';
+import type { HeldLedger, HeldReply, LedgerDraft, PrWork } from '@accord-dev/accord-core';
 import { catBatch, currentBranch, UsageError } from './fs.js';
 import { runGitSync } from './git-spawn.js';
 import { gitDirsOf } from './gitdir.js';
@@ -83,14 +83,21 @@ export interface LedgerFound extends LedgerDraft {
   here: boolean;
 }
 
+/** Whether an entry of a ledger is of pull request `pr`, of this repository or, with `repo`, of that one. */
+export const ofPull = (pr: number, repo: string | undefined) => (entry: { pr: number; repo?: string }): boolean => entry.pr === pr && entry.repo?.toLowerCase() === repo?.toLowerCase();
+
+const dismissedIn = (ledger: HeldLedger, pr: number, repo: string | undefined): string[] => (ledger.dismissed ?? []).filter(ofPull(pr, repo)).map((d) => d.key);
+
 /**
- * The drafts the ledger of `ticket` holds for pull request `pr` on each of `branches`: as this checkout has it where it is on that branch, and as origin had it at the last fetch. Nothing is fetched here. A checkout
- * that holds every commit of origin's branch is taken alone, so that an entry taken out here stays out before it is pushed. Any trouble gives no draft of that branch.
+ * The drafts the ledger of `ticket` holds for pull request `pr`, of `repo` when it is one of another repository, on each of `branches`, and the keys of the items it holds as rejected: as this checkout has it where
+ * it is on that branch, and as origin had it at the last fetch. Nothing is fetched here. A checkout that holds every commit of origin's branch is taken alone, so that an entry taken out here stays out before it is
+ * pushed. Any trouble gives nothing of that branch.
  */
-export function ledgerHeld(root: string, ticket: string, branches: readonly string[], pr: number): { drafts: LedgerFound[]; unread: number } {
+export function ledgerHeld(root: string, ticket: string, branches: readonly string[], pr: number, repo?: string): { drafts: LedgerFound[]; dismissed: string[]; unread: number } {
   const drafts: LedgerFound[] = [];
+  const dismissed = new Set<string>();
   let unread = 0;
-  if (!SAFE_ID.test(ticket)) return { drafts, unread };
+  if (!SAFE_ID.test(ticket)) return { drafts, dismissed: [], unread };
   const rel = `accord/tickets/${ticket}/ledger.md`;
   for (const branch of new Set(branches)) {
     const ref = originRef(branch);
@@ -103,7 +110,8 @@ export function ledgerHeld(root: string, ticket: string, branches: readonly stri
         if (text === undefined) continue;
         const read = heldFromLedger(text);
         unread = Math.max(unread, read.unread);
-        for (const draft of read.drafts.filter((d) => d.pr === pr)) {
+        for (const key of dismissedIn(read, pr, repo)) dismissed.add(key);
+        for (const draft of read.drafts.filter(ofPull(pr, repo))) {
           const mark = draftMark(draft);
           if (!taken.has(mark)) drafts.push({ ...draft, branch, here });
           taken.add(mark);
@@ -113,7 +121,7 @@ export function ledgerHeld(root: string, ticket: string, branches: readonly stri
       // a branch git cannot read holds nothing for this list
     }
   }
-  return { drafts, unread };
+  return { drafts, dismissed: [...dismissed], unread };
 }
 
 /** A draft that waits for the yes: `local` says the record of this machine holds it, `ledger` where a ledger does. */
@@ -145,10 +153,10 @@ export function mergeDrafts(local: readonly HeldReply[], ledger: readonly Ledger
   return out.filter((draft) => !replaced(draft)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
-/** The accounts the ledgers of this checkout and of origin's `branch` name as ones a reply was posted under. Only the ledgers that hold the section are read. */
-function ledgerLogins(root: string, branch: string): string[] {
+/** The held replies of the ledgers of this checkout and of origin's `branch`, whatever their tickets. Only the ledgers that hold the section are read. */
+function heldLedgers(root: string, branch: string): HeldLedger[] {
   const ref = originRef(branch);
-  const logins: string[] = [];
+  const ledgers: HeldLedger[] = [];
   for (const tree of [undefined, ...(ref === undefined ? [] : [ref])]) {
     try {
       // git answers 1 where no ledger holds the section
@@ -156,12 +164,17 @@ function ledgerLogins(root: string, branch: string): string[] {
       const names = git(root, ['grep', '-l', '-z', '-i', '-F', '-e', '## held replies', ...where, '--', ':(glob)accord/tickets/*/ledger.md']).split('\0').filter((name) => name !== '');
       if (names.length === 0) continue;
       const texts = tree === undefined ? names.map((name) => textAt(join(root, name))) : catBatch(root, names, 'the ledgers of ' + branch);
-      for (const text of texts) logins.push(...(text === undefined ? [] : heldFromLedger(text).logins));
+      for (const text of texts) ledgers.push(...(text === undefined ? [] : [heldFromLedger(text)]));
     } catch {
-      // no ledger names one
+      // no ledger holds one
     }
   }
-  return logins;
+  return ledgers;
+}
+
+/** The keys the ledgers of this checkout and of origin's `branches` hold as rejected for pull request `pr`, of `repo` when it is one of another repository. */
+export function ledgerDismissed(root: string, branches: readonly string[], pr: number, repo: string | undefined): string[] {
+  return [...new Set([...new Set(branches)].flatMap((branch) => heldLedgers(root, branch).flatMap((ledger) => dismissedIn(ledger, pr, repo))))];
 }
 
 /**
@@ -175,14 +188,14 @@ export function selvesOf(root: string, branch: string): readonly string[] {
   } catch {
     // the ledgers are still read
   }
-  return [...new Set([...local, ...ledgerLogins(root, branch)])];
+  return [...new Set([...local, ...heldLedgers(root, branch).flatMap((ledger) => ledger.logins)])];
 }
 
 /**
- * The drafts the record holds, by the record's key of the pull request, for the lines that name what waits. A record that cannot be read whole is moved aside here too, so that it is found, and what could be read of it
- * still counts. Any trouble gives no draft: its item is then named as unhandled, which hides nothing and stops no session.
+ * The held drafts and the keys of the dismissed items, by the record's key of the pull request in lower case, for the lines that name what waits. A record that cannot be read whole is moved aside here too, so that
+ * it is found, and what could be read of it still counts. Any trouble gives none of either: an item is then named as unhandled, which hides nothing and stops no session.
  */
-export function heldOf(root: string): ReadonlyMap<string, HeldReply[]> {
+export function heldOf(root: string): ReadonlyMap<string, { held: HeldReply[]; dismissed: readonly string[] }> {
   try {
     const { work, whole } = readWork(root);
     if (!whole) {
@@ -192,7 +205,7 @@ export function heldOf(root: string): ReadonlyMap<string, HeldReply[]> {
         // another command holds the lock, and the next one that writes the record moves it aside
       }
     }
-    return new Map(Object.entries(work.pulls).map(([pull, { held }]) => [pull, held]));
+    return new Map(Object.entries(work.pulls).map(([pull, { held, dismissed = [] }]) => [pull.toLowerCase(), { held, dismissed }]));
   } catch {
     return new Map();
   }

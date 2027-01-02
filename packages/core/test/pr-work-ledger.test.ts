@@ -133,3 +133,27 @@ describe('what an entry from the ledger may hold', () => {
     expect(parseWork('{"version":1,"pulls":{"acme/app#12":{"ticket":"T-1","at":"x","held":[],"shown":["0123456789abcdef",7,"no"]}}}').work.pulls['acme/app#12'].shown).toEqual(['0123456789abcdef']);
   });
 });
+
+it('risk:data-loss a draft of a declared repository names it, and takes the place of no draft of this repository with the same number', () => {
+  const own = added(LEDGER, draft());
+  const both = added(own, draft({ repo: 'acme/tools', body: 'There.' }));
+
+  expect(both).toContain(`- held acme/tools#12 ${A} declined ${AT}\n> There.\n`);
+  expect(heldFromLedger(both).drafts).toEqual([draft(), draft({ repo: 'acme/tools', body: 'There.' })]);
+  // the same text for both is two drafts
+  expect(heldFromLedger(added(own, draft({ repo: 'acme/tools' }))).drafts).toHaveLength(2);
+});
+
+it('risk:data-loss a dismissed draft leaves the section, its item is noted there, and a new draft for it lifts the note', () => {
+  const held = added(added(LEDGER, draft()), draft({ keys: [B], body: 'Second.' }));
+
+  const gone = heldSection(held, { gone: (d) => d.keys[0] === A, dismiss: { pr: 12, keys: [A] } }) ?? '';
+
+  expect(gone).toContain(`- discarded #12 ${A}\n`);
+  expect(heldFromLedger(gone)).toEqual({ drafts: [draft({ keys: [B], body: 'Second.' })], logins: [], dismissed: [{ pr: 12, key: A }], unread: 0 });
+  expect(records(gone)).toEqual(records(LEDGER));
+  // noted once, whatever is asked again
+  expect(heldSection(gone, { dismiss: { pr: 12, keys: [A] } })).toBeUndefined();
+  const both = heldSection(gone, { dismiss: { pr: 12, repo: 'acme/tools', keys: [A] } }) ?? '';
+  expect(heldFromLedger(added(both, draft({ body: 'Again.' }))).dismissed).toEqual([{ pr: 12, repo: 'acme/tools', key: A }]);
+});

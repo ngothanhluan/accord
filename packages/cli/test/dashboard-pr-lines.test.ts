@@ -76,7 +76,9 @@ it('risk:regression the text dashboard names what waits above its count line, be
   expect(text.split('\n')[0]).toBe(quiet.split('\n')[0]);
   expect(text.trimEnd().split('\n').at(-1)).toMatch(/^-> \[/);
   // one read, bounded by the dashboard's own limit
-  expect(fake.calls.map((c) => c.timeout)).toEqual([10_000]);
+  expect(fake.calls).toHaveLength(1);
+  expect(fake.calls[0].timeout).toBeLessThanOrEqual(10_000);
+  expect(fake.calls[0].timeout).toBeGreaterThan(7000);
 }, 120_000);
 
 it('risk:regression --json and --no-fetch make no gh call, and the JSON is the one of a repository on no GitHub', async () => {

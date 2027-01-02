@@ -66,13 +66,16 @@ async function withoutGitHub<T>(repo: string, act: () => Promise<T>): Promise<T>
   }
 }
 
+/** What a hook leaves `gh` of its 4.5 s for the whole read: less than that by what the git reads before it took. */
+const hookLimit = (ms: number | undefined): boolean => ms !== undefined && ms > 2000 && ms <= 4500;
+
 it('risk:regression text typed after /accord comes with the lines of what waits, and nothing else', async () => {
   const repo = githubRepo(dirs);
   for (const args of ['fix the login', 'queue an idea', 'continue', 'pick-up the export ticket']) {
     const fake = answering(waiting());
     const r = await typed(repo, args);
     expect([r.code, r.out, r.err], args).toEqual([0, context(LINE), '']);
-    expect(fake.calls.map((c) => c.timeout), args).toEqual([5000]);
+    expect(fake.calls.map((c) => hookLimit(c.timeout)), args).toEqual([true]);
   }
 
   // a pull request that asks for the person's review is named with its question
@@ -201,7 +204,7 @@ it('risk:regression a session that /accord wakes has the lines at the end of its
   expect(contextOf(woke.out).startsWith('# accord rules\n'), woke.out).toBe(true);
   expect(contextOf(woke.out).endsWith(`\n${LINE}\n`), woke.out).toBe(true);
   expect(contextOf(woke.out).split(LINE)).toHaveLength(2);
-  expect(fake.calls.map((c) => c.timeout)).toEqual([5000]);
+  expect(fake.calls.map((c) => hookLimit(c.timeout))).toEqual([true]);
 
   const unused = answering(waiting());
   const bare = await typed(repo, '', { session_id: 's-bare' });

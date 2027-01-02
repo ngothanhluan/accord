@@ -470,6 +470,21 @@ it('risk:cost a loop of the ledger counts on a machine too, which keeps it up to
   expect(loopLines(repo)[0]).toContain(HEAD_B);
 }, 300_000);
 
+it('risk:cost a record that lost its count asks the owner even where the ledger holds a loop, which may be an older one', async () => {
+  const repo = sandbox();
+  const fake = github({ reviews: [{ id: 9, user: COPILOT }] });
+  await request(repo, [], CLOUD);
+  writeFileSync(recordFile(repo), 'broken');
+  fake.pull.head = HEAD_B;
+
+  const r = await request(repo);
+
+  expect([r.code, r.out.includes('ask the owner: the record of rounds was damaged')]).toEqual([1, true]);
+  expect(fake.sent).toHaveLength(1);
+  expect((await request(repo, ['--go-on'])).out).toContain('round 2 of 5: asked copilot');
+  expect(fake.sent).toHaveLength(2);
+}, 300_000);
+
 it('risk:cost in a cloud session a refused request leaves no round in the ledger, and no request goes out where the ledger cannot be written', async () => {
   const repo = sandbox();
   const before = ledger(repo);

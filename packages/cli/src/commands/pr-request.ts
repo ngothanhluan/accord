@@ -200,7 +200,9 @@ export function prRequest(ctx: CommandContext, id: string, options: RequestOptio
   const { aside } = updateWork(ctx.root, (work) => {
     const here = work.pulls[key]?.loop;
     const before = countedLoop(here, kept.loop);
-    if (before === undefined && (work.lost === true || kept.broken) && pull.botReviewed && options.goOn !== true) return work;
+    // after damage a loop the ledger still holds may be an older one, so its count is not taken for the whole
+    const uncounted = (work.lost === true && here === undefined) || (kept.broken && before === undefined);
+    if (uncounted && pull.botReviewed && options.goOn !== true) return work;
     const next = nextBotRound(before, { bot: name, head: pull.head, cap: posting.botRounds, goOn: options.goOn === true });
     if (!next.ok) {
       refusal = { why: next.why, pending: next.pending === true };

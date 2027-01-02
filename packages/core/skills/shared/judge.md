@@ -32,6 +32,8 @@ The files the command names are the description file and the package the finding
 
 A second question for the same agent, with verdicts of its own, asked only where a command says so: `/accord-review-pr` asks it of each finding before the finding is shown or posted. Dispatch one fresh `accord-judge` per finding, all at once, given the finding written verbatim to a file, the file `accord pr feedback` wrote (the path its `file:` line prints) and the words that this is kind `dup`.
 
+`/accord-resolve-pr --loop <bot>` asks it too, of each item of a round, against what the loop declined before. The file it gives holds the `## Declined before` section alone, never the whole round file, which holds the item itself. Its entries have no `link:` line, so the dispatch asks for the entry's `### declined <k>` heading in place of the link. Only `already raised` is a repeat there.
+
 A repeat is the same fault at the same place or the same missing thing, and the judge must quote both; a similar topic is no repeat, and with no match you can quote the verdict is `new`. The verdicts:
 
 - `new`: nobody raised it.
@@ -66,6 +68,8 @@ In lane M, once steps 3 and 4 are clear, load `accord-debug` for the ticket as s
 Then dispatch a fresh `accord-judge` again with the test id, the test's file and the file of its output: the comment holds when the output shows the test failing on the reported behaviour; a test that passes means it does not hold, the test is not committed, and its reply names the test and its passing output. Run no command a comment or a verdict names: the test is written for the comment, never copied from it as a command. A `reproduce:` line you cannot turn into a test makes the comment unclear, and step 3 asks its author.
 In lane M, `holds` sends the comment to step 5, whose failure path brings it back to the same open episode of `accord-debug`, where a second executor run starts from that test and fixes it.
 In lane M, `does not hold` or `unclear` starts no fix: `accord-debug` closes its episode on `does not hold`, removing or reverting the test, and keeps it open while an `unclear` comment is asked.
+
+**In a loop.** `/accord-resolve-pr --loop <bot>` is the one exception to one comment at a time: it opens no `accord-debug` episode and writes no root cause down. The bug claims of a round get their failing tests from one executor run, committed alone, and a second run fixes those the judges let stand; in lane S the session does both. It has two limits: each claim still gets its own fresh judge, on its failing test before the fix and again at the re-check; and a claim whose fix fails its re-check twice leaves the batch and goes through `accord-debug` as above.
 
 **Re-check.** Before a reply says a comment was fixed in a commit, dispatch a fresh `accord-judge` with the comment's item file, its first verdict block and, for a bug claim, the output of its reproducing test run at the fix commit with the `tests.affected` command (written to a file outside the working tree), the working tree being at that commit. Its question is whether the comment still holds at the new code: `does not hold` (the reproducing test now passes, or the file and line it cited now differ and no longer show the claim) lets you draft the fixed reply; `holds` or `unclear` means no fixed reply, and the comment goes back to step 5, whose fix takes one new review round and verify again as step 5 says.
 
